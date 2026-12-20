@@ -20,12 +20,14 @@ ict_models/
 │   ├── ICT_SilverBullet_EA.mq5     # Magic 610200 — Strict 1-hour NY Silver Bullet windows
 │   └── ICT_2022_Mentorship_EA.mq5  # Magic 620200 — 4-step ICT 2022 Mentorship Model
 ├── presets/
-│   ├── sb_m5_london_nyam.set       # Silver Bullet M5: London (03-04 NY) + NY AM (10-11 NY), 2.2R TP
-│   ├── sb_m5_nyam_strict_liq.set   # Silver Bullet M5: NY AM only, H1 bias, Opposing Liquidity TP + Partial TP
-│   ├── sb_m5_retest_confirm.set    # Silver Bullet M5: Retest-close market confirmation across all 3 windows
-│   ├── ict2022_m5_h1_default.set   # ICT 2022 M5: H1 bias, London & NY AM KZ, Sweep -> MSS -> Discount/Premium FVG -> Liquidity TP
-│   ├── ict2022_m15_h4_swing.set    # ICT 2022 M15: H4 swing bias, 3.0R TP, no premature BE (spread-resilient)
-│   └── ict2022_m5_neutral_kz.set   # ICT 2022 M5: Neutral-bias pure sweep reversals, 50% FVG CE, 2.5R TP
+│   ├── sb_m5_london_nyam.set              # Silver Bullet M5: London (03-04 NY) + NY AM (10-11 NY), limit entry, 2.2R TP
+│   ├── sb_m5_nyam_strict_liq.set          # Silver Bullet M5: NY AM only, H1 bias, Opposing Liquidity TP + Partial TP
+│   ├── sb_m5_retest_confirm.set           # Silver Bullet M5: Retest-close market confirmation across all 3 windows
+│   ├── sb_m5_eurusd_london_nyam_retest.set # Silver Bullet M5: Retest-close on London + NY AM only (EURUSDm backtest winner)
+│   ├── ict2022_m5_h1_default.set          # ICT 2022 M5: H1 bias, London & NY AM KZ, Sweep -> MSS -> Discount/Premium FVG -> Liquidity TP
+│   ├── ict2022_m5_h1_retest.set           # ICT 2022 M5: Same H1 bias + KZ setup using confirmed closed-bar retest entry
+│   ├── ict2022_m15_h4_swing.set           # ICT 2022 M15: H4 swing bias, 3.0R TP, no premature BE (spread-resilient)
+│   └── ict2022_m5_neutral_kz.set          # ICT 2022 M5: Neutral-bias pure sweep reversals, 50% FVG CE, 2.5R TP
 ├── scripts/
 │   └── deploy_ict.sh               # Deploys includes, EAs & presets into shared `forex-mt5-wine` container & compiles via MetaEditor64
 └── README.md

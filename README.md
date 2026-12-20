@@ -34,7 +34,7 @@ trading-bot/
 │   ├── include/ICT/                     #   Shared NY DST Time, Structure/FVG/MSS, Risk & Visuals library
 │   ├── src/ICT_SilverBullet_EA.mq5      #   Magic 610200
 │   ├── src/ICT_2022_Mentorship_EA.mq5   #   Magic 620200
-│   └── presets/ (6 .set files)
+│   └── presets/ (8 .set files)
 ├── docker-compose.yml                   # Isolated bridge network, localhost-only VNC, multi-core limits
 └── .env.example                         # Environment & multi-core resource configuration template
 ```
@@ -52,8 +52,8 @@ All 7 EAs use distinct `MagicNumber` identifiers so they can run **simultaneousl
 | [`session_range_breakout/`](./session_range_breakout/README.md) | `SessionRangeBreakout_EA.mq5` | `710100` | Time-Based Session Liquidity Expansion | `M15` | `london_m15_closed_breakout.set`, `london_m15_oco_stop_orders.set`, `ny_overlap_m15_breakout.set` |
 | [`donchian_turtle_breakout/`](./donchian_turtle_breakout/README.md) | `DonchianTurtle_EA.mq5` | `720200` | Structural Channel Breakout & Pyramiding | `H1`, `H4` | `turtle_sys1_h1_single_unit.set`, `turtle_sys1_h4_pyramiding.set`, `turtle_sys2_h4_macro_trend.set` |
 | [`bollinger_rsi_mean_reversion/`](./bollinger_rsi_mean_reversion/README.md) | `BollingerRSI_MeanRev_EA.mq5` | `730300` | Low-ADX Range / Consolidation Reversion | `M15`, `H1` | `meanrev_m15_reentry_midband.set`, `meanrev_h1_swing_range.set`, `meanrev_m15_asian_quiet.set` |
-| [`ict_models/`](./ict_models/README.md) | `ICT_SilverBullet_EA.mq5` | `610200` | ICT Silver Bullet (1h NY Liquidity Windows) | `M5`, `M15` | `sb_m5_london_nyam.set`, `sb_m5_nyam_strict_liq.set`, `sb_m5_retest_confirm.set` |
-| [`ict_models/`](./ict_models/README.md) | `ICT_2022_Mentorship_EA.mq5` | `620200` | ICT 2022 Sweep → MSS → Discount/Premium FVG | `M5`, `M15` | `ict2022_m5_h1_default.set`, `ict2022_m15_h4_swing.set`, `ict2022_m5_neutral_kz.set` |
+| [`ict_models/`](./ict_models/README.md) | `ICT_SilverBullet_EA.mq5` | `610200` | ICT Silver Bullet (1h NY Liquidity Windows) | `M5`, `M15` | `sb_m5_london_nyam.set`, `sb_m5_nyam_strict_liq.set`, `sb_m5_retest_confirm.set`, `sb_m5_eurusd_london_nyam_retest.set` |
+| [`ict_models/`](./ict_models/README.md) | `ICT_2022_Mentorship_EA.mq5` | `620200` | ICT 2022 Sweep → MSS → Discount/Premium FVG | `M5`, `M15` | `ict2022_m5_h1_default.set`, `ict2022_m5_h1_retest.set`, `ict2022_m15_h4_swing.set`, `ict2022_m5_neutral_kz.set` |
 
 ---
 
