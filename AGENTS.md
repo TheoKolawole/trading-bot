@@ -4,7 +4,7 @@ Read this first. It gives the full picture of the repository. Per-strategy detai
 
 ## 1. What this project is
 
-A suite of **7 MQL5 Expert Advisors (EAs)** for MetaTrader 5 (forex). They cover 5 strategy families. They run in a **Docker container** (Ubuntu 22.04 + WineHQ Staging + MT5 + Xvfb/x11vnc/noVNC) on a Linux VPS.
+A suite of **9 MQL5 Expert Advisors (EAs)** for MetaTrader 5 (forex, index CFDs, gold, and futures). They cover 6 strategy families. They run in a **Docker container** (Ubuntu 22.04 + WineHQ Staging + MT5 + Xvfb/x11vnc/noVNC) on a Linux VPS.
 
 There is no Python or Node application. Everything is MQL5 code plus shell and Docker glue.
 
@@ -29,7 +29,8 @@ trading-bot/
 ├── session_range_breakout/   SessionRangeBreakout_EA
 ├── donchian_turtle_breakout/ DonchianTurtle_EA
 ├── bollinger_rsi_mean_reversion/ BollingerRSI_MeanRev_EA
-└── ict_models/               ICT_SilverBullet_EA + ICT_2022_Mentorship_EA + include/ICT/*.mqh
+├── ict_models/               ICT_SilverBullet_EA + ICT_2022_Mentorship_EA + include/ICT/*.mqh
+└── ict_futures/              ICT_Futures_SilverBullet_EA + ICT_Futures_2022_EA + include/ICTFutures/*.mqh
 ```
 
 Each strategy folder has `src/` (the `.mq5` files), `presets/` (`.set` files) and a `README.md`.
@@ -39,25 +40,28 @@ Each strategy folder has `src/` (the `.mq5` files), `presets/` (`.set` files) an
 
 ## 3. EA catalogue
 
-| EA | Magic | Regime | TFs | Presets (23 in total) |
+| EA | Magic | Regime | TFs | Presets (29 in total) |
 |---|---|---|---|---|
 | `ma_20_50_200/src/MA_20_50_200_EA.mq5` (848 lines) | 2050200 | Trend crossover, triple alignment, pullback to MA (20/50/200) with an ADX filter | H1, H4 | eurusd_h1_default, h4_option1_crossover, h4_option2_pullback_adx |
 | `ma_20_50_200/src/MTF_TrendPullback_EA.mq5` (990) | 515200 | H1 trend (EMA stack, slope, ADX≥20) → M5/M15 trigger (pullback+RSI, LTF EMA cross, or hybrid) | M5, M15 | mtf_m15_h1_3pair, mtf_m15_h1_cross, mtf_m5_h1_single |
 | `session_range_breakout/src/SessionRangeBreakout_EA.mq5` (1198) | 710100 | Asian or pre-NY box → London/NY breakout (closed-bar or OCO stop orders) | M15 | london_m15_closed_breakout, london_m15_oco_stop_orders, ny_overlap_m15_breakout |
 | `donchian_turtle_breakout/src/DonchianTurtle_EA.mq5` (1025) | 720200 | Turtle System 1 (20/10) and System 2 (55/20), ATR units, pyramiding | H1, H4 | turtle_sys1_h1_single_unit, turtle_sys1_h4_pyramiding, turtle_sys2_h4_macro_trend |
 | `bollinger_rsi_mean_reversion/src/BollingerRSI_MeanRev_EA.mq5` (897) | 730300 | Bollinger + RSI mean reversion in low-ADX ranges | M15, H1 | meanrev_m15_reentry_midband, meanrev_h1_swing_range, meanrev_m15_asian_quiet |
-| `ict_models/src/ICT_SilverBullet_EA.mq5` (777) | 610200 | ICT Silver Bullet: 1-hour NY-time liquidity windows, FVG | M5, M15 | sb_m5_london_nyam, sb_m5_nyam_strict_liq, sb_m5_retest_confirm, sb_m5_eurusd_london_nyam_retest |
-| `ict_models/src/ICT_2022_Mentorship_EA.mq5` (792) | 620200 | ICT 2022: liquidity sweep → MSS → FVG in discount/premium | M5, M15 | ict2022_m5_h1_default, ict2022_m5_h1_retest, ict2022_m15_h4_swing, ict2022_m5_neutral_kz |
+| `ict_models/src/ICT_SilverBullet_EA.mq5` (825) | 610200 | ICT Silver Bullet: 1-hour NY-time liquidity windows, FVG, Economic Calendar news blackout | M5, M15 | sb_m5_london_nyam, sb_m5_nyam_strict_liq, sb_m5_retest_confirm, sb_m5_eurusd_london_nyam_retest |
+| `ict_models/src/ICT_2022_Mentorship_EA.mq5` (840) | 620200 | ICT 2022: liquidity sweep → MSS → FVG in discount/premium, Economic Calendar news blackout | M5, M15 | ict2022_m5_h1_default, ict2022_m5_h1_retest, ict2022_m15_h4_swing, ict2022_m5_neutral_kz |
+| `ict_futures/src/ICT_Futures_SilverBullet_EA.mq5` (767) | 630200 | Futures/Indices ICT Silver Bullet (Handle/Tick units, ONH/ONL, 09:30 OR, EOD flatten, news blackout) | M5, M15 | fut_sb_nq_ustec_m5_retest, fut_sb_es_us500_m5_retest, fut_sb_gold_xau_m5_retest |
+| `ict_futures/src/ICT_Futures_2022_EA.mq5` (800) | 640200 | Futures/Indices ICT 2022 (ONH/ONL, 09:30 OR, Skip NY Lunch, Retest-Close, EOD flatten, news blackout) | M5, M15 | fut_ict2022_nq_ustec_m5_retest, fut_ict2022_es_us500_m5_retest, fut_ict2022_gold_xau_m5_retest |
 
-**Magic numbers must stay unique.** This is what lets all 7 EAs share one account without managing each other's positions. Never reuse one. Every EA filters positions and orders by its own magic number.
+**Magic numbers must stay unique.** This is what lets all 9 EAs share one account without managing each other's positions. Never reuse one. Every EA filters positions and orders by its own magic number.
 
-### ICT shared library (`ict_models/include/ICT/`)
-- `ICT_Time.mqh` (346 lines): New York time with DST handling, killzones and Silver Bullet windows.
-- `ICT_Structure.mqh` (571): swings, liquidity sweeps, FVG detection, MSS.
-- `ICT_Risk.mqh` (521): lot sizing, SL/TP, daily loss limits.
-- `ICT_Visuals.mqh` (84): chart drawing.
+### ICT shared libraries (`ict_models/include/ICT/` & `ict_futures/include/ICTFutures/`)
+- `ICT_Time.mqh` / `ICTFutures_Time.mqh`: New York time with exact DST handling, killzones, Silver Bullet windows, and NY reference opens.
+- `ICT_Structure.mqh` / `ICTFutures_Structure.mqh`: swings, session/external liquidity sweeps, FVG detection, MSS, Premium/Discount & OTE.
+- `ICT_Risk.mqh` / `ICTFutures_Risk.mqh`: lot/contract sizing, SL/TP, Partial TP, BE, trailing, EOD flatten, and daily loss/streak breakers.
+- `ICT_NewsFilter.mqh` / `ICTFutures_NewsFilter.mqh`: native MT5 Economic Calendar high-impact news blackout (`CalendarValueHistory()` live + auto `Common\Files\mt5_high_impact_news.csv` export/binary-search cache for Strategy Tester).
+- `ICT_Visuals.mqh` (`ict_models` only): chart drawing.
 
-Both ICT EAs `#include <ICT/...>`. So `include/ICT` must be deployed into `MQL5/Include/ICT/`. `deploy_ict.sh` in `ict_models/scripts/` and `deploy_eas.sh` handle this. Check the script before changing include paths.
+Both suites remain self-contained: Forex ICT EAs `#include <ICT/...>` (`MQL5/Include/ICT/`) and Futures ICT EAs `#include <ICTFutures/...>` (`MQL5/Include/ICTFutures/`). `deploy_ict.sh`, `deploy_ict_futures.sh`, and root `deploy_eas.sh` handle these paths. Check the scripts before changing include paths.
 
 ## 4. Conventions shared by all EAs
 
@@ -80,7 +84,7 @@ Target environment: Linux x86_64 VPS (4 vCPU / 8 GB recommended, 2 / 4 GB minimu
 ```bash
 cp .env.example .env              # set VNC_PASSWORD, limits; chmod 600
 docker compose up -d --build
-./scripts/deploy_eas.sh                          # compile all 7 and install 23 presets
+./scripts/deploy_eas.sh                          # compile all 9 and install 29 presets
 ./scripts/deploy_eas.sh session_range_breakout   # one strategy only
 ```
 

@@ -33,12 +33,13 @@ services:
     volumes:
       # Persistent Wine prefix, MT5 installation, broker sessions, tick history & chart profiles
       - mt5_suite_data:/config
-      # Read-only mounts for all 5 strategy suites
+      # Read-only mounts for all 6 strategy suites
       - ./ma_20_50_200:/workspace/strategies/ma_20_50_200:ro
       - ./session_range_breakout:/workspace/strategies/session_range_breakout:ro
       - ./donchian_turtle_breakout:/workspace/strategies/donchian_turtle_breakout:ro
       - ./bollinger_rsi_mean_reversion:/workspace/strategies/bollinger_rsi_mean_reversion:ro
       - ./ict_models:/workspace/strategies/ict_models:ro
+      - ./ict_futures:/workspace/strategies/ict_futures:ro
       # Optional custom broker mt5setup.exe folder
       - ./installers:/installers
     healthcheck:

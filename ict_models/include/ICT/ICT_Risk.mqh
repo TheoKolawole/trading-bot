@@ -201,6 +201,20 @@ void ICT_CancelAllPendingOrders(CTrade &trade, const string symbol, const ulong 
    }
 }
 
+void ICT_CloseAllSymbolPositions(CTrade &trade, const string symbol, const ulong magic, const string reason)
+{
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != symbol) continue;
+      if((ulong)PositionGetInteger(POSITION_MAGIC) != magic) continue;
+
+      if(trade.PositionClose(ticket))
+         PrintFormat("[POS CLOSE] Ticket=%I64u closed (%s).", ticket, reason);
+   }
+}
+
 //+------------------------------------------------------------------+
 //| Cancel Pending Limit Orders if Target Hit Pre-Fill or Expired    |
 //| (Classic ICT rule: if Draw-on-Liquidity hits before FVG fills,   |

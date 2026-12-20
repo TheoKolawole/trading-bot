@@ -4,16 +4,17 @@
 //|      London (03-04 NY) | NY AM (10-11 NY) | NY PM (14-15 NY)     |
 //+------------------------------------------------------------------+
 #property copyright "Trading Bot Project"
-#property version   "1.00"
+#property version   "1.10"
 #property description "Strict non-repainting ICT Silver Bullet EA with exact NY DST conversion,"
 #property description "liquidity sweep & MSS validation, displaced FVG limit/retest execution,"
-#property description "opposing liquidity or R:R targeting, partial TP, and institutional risk guards."
+#property description "opposing liquidity or R:R targeting, high-impact news filter, and risk guards."
 
 #include <Trade\Trade.mqh>
 #include <ICT\ICT_Time.mqh>
 #include <ICT\ICT_Structure.mqh>
 #include <ICT\ICT_Risk.mqh>
 #include <ICT\ICT_Visuals.mqh>
+#include <ICT\ICT_NewsFilter.mqh>
 
 //+------------------------------------------------------------------+
 //| Input Parameters                                                 |
@@ -85,6 +86,15 @@ input double               InpTrailStartR           = 1.8;                     /
 input double               InpTrailDistATR          = 1.5;                     // Trailing Distance (x ATR)
 input double               InpTrailStepATR          = 0.25;                    // Min Trail Step (x ATR)
 
+input group "=== Economic Calendar High-Impact News Filter ==="
+input bool                 InpUseNewsFilter         = true;                    // Enable High-Impact News Blackout Filter
+input int                  InpNewsMinsBefore        = 30;                      // Blackout Minutes BEFORE News Release
+input int                  InpNewsMinsAfter         = 15;                      // Blackout Minutes AFTER News Release
+input bool                 InpIncludeMediumNews     = false;                   // Also Block Medium-Impact (Orange) News
+input bool                 InpCancelPendingOnNews   = true;                    // Cancel Unfilled Pending / Retest During News
+input bool                 InpCloseOpenBeforeNews   = false;                   // Close Open Positions During News Blackout
+input string               InpNewsCurrencies        = "";                      // Custom Currencies CSV (Empty = Auto From Symbol)
+
 input group "=== Risk Controls & Safety Guards ==="
 input int                  InpATRPeriod             = 14;                      // LTF ATR Period
 input ENUM_ICT_LOT_MODE    InpLotMode               = ICT_LOT_RISK_PERCENT;    // Position Sizing Mode
@@ -109,6 +119,7 @@ input bool                 InpShowChartHUD          = true;                    /
 //+------------------------------------------------------------------+
 CTrade          g_trade;
 SICT_TimeConfig g_tcfg;
+CICT_NewsFilter g_news;
 
 int             g_hATR      = INVALID_HANDLE;
 int             g_hBiasFast = INVALID_HANDLE;
@@ -200,11 +211,14 @@ int OnInit()
    g_activeRetest.valid = false;
    g_lastBarTime = iTime(_Symbol, _Period, 0);
 
-   PrintFormat("[INIT OK] %s v1.00 | %s %s | Windows(Lon=%d NYAM=%d NYPM=%d) | Sweep=%d MSS=%d | BrokerGMT=%+d DST=%s | Magic=%I64u",
+   g_news.Init(_Symbol, InpUseNewsFilter, InpNewsMinsBefore, InpNewsMinsAfter,
+               InpIncludeMediumNews, InpNewsCurrencies);
+
+   PrintFormat("[INIT OK] %s v1.10 | %s %s | Windows(Lon=%d NYAM=%d NYPM=%d) | Sweep=%d MSS=%d | News=%d(-%d/+%dm) | Magic=%I64u",
                InpTradeComment, _Symbol, EnumToString(_Period),
                (int)InpTradeLondonSB, (int)InpTradeNYAMSB, (int)InpTradeNYPMSB,
                (int)InpRequireLiquiditySweep, (int)InpRequireMSS,
-               InpBrokerBaseGMTOffset, EnumToString(InpBrokerDSTMode), InpMagicNumber);
+               (int)InpUseNewsFilter, InpNewsMinsBefore, InpNewsMinsAfter, InpMagicNumber);
 
    return(INIT_SUCCEEDED);
 }
@@ -235,7 +249,24 @@ void OnTick()
    if(Bars(_Symbol, _Period) < MathMax(InpSwingLookbackBars, 60))
       return;
 
-   // 1. Manage open positions (Partial TP, Break-Even, ATR Trailing)
+   // 1. High-Impact News Blackout Protection (cancel pending / optional close open)
+   if(InpUseNewsFilter && (InpCancelPendingOnNews || InpCloseOpenBeforeNews))
+   {
+      string newsEv = "";
+      if(g_news.IsNewsBlackout(TimeCurrent(), newsEv))
+      {
+         if(InpCancelPendingOnNews)
+         {
+            g_activeRetest.valid = false;
+            if(ICT_CountSymbolPendingOrders(_Symbol, InpMagicNumber) > 0)
+               ICT_CancelAllPendingOrders(g_trade, _Symbol, InpMagicNumber, "News: " + newsEv);
+         }
+         if(InpCloseOpenBeforeNews && ICT_CountSymbolPositions(_Symbol, InpMagicNumber) > 0)
+            ICT_CloseAllSymbolPositions(g_trade, _Symbol, InpMagicNumber, "News: " + newsEv);
+      }
+   }
+
+   // 2. Manage open positions (Partial TP, Break-Even, ATR Trailing)
    ICT_ManageOpenPositions(g_trade, _Symbol, InpMagicNumber,
                            InpUsePartialTP, InpPartialTriggerR, InpPartialClosePct,
                            InpUseBreakEven, InpBETriggerR, InpBELockR,
@@ -411,9 +442,16 @@ void OnNewBar()
    }
    g_dailyHalted = false;
 
-   // Verify trading permissions
+   // Verify trading permissions & High-Impact News Blackout
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
       return;
+
+   string activeNews = "";
+   if(g_news.IsNewsBlackout(TimeCurrent(), activeNews))
+   {
+      PrintFormat("[SB NEWS BLOCK] Skipping new setup during %s.", activeNews);
+      return;
+   }
 
    // Collect liquidity pools for sweep detection and opposing draw-on-liquidity TP
    SICT_LiquidityPool pools[];
@@ -564,6 +602,14 @@ void ProcessRetestConfirmation(const double atrVal, const MqlDateTime &nyNow)
 
    if(!retested)
       return;
+
+   string newsEv = "";
+   if(g_news.IsNewsBlackout(TimeCurrent(), newsEv))
+   {
+      PrintFormat("[SB NEWS BLOCK] Retest skipped during %s.", newsEv);
+      if(InpCancelPendingOnNews) g_activeRetest.valid = false;
+      return;
+   }
 
    SICT_LiquidityPool pools[];
    ICT_CollectLiquidityPools(_Symbol, _Period, TimeCurrent(), g_tcfg,
@@ -758,13 +804,15 @@ void UpdateChartHUD()
 
    string accType = (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL) ? "LIVE" : "DEMO/TEST";
    string hud = StringFormat(
-      "%s v1.00 [%s] | %s %s\n"
+      "%s v1.10 [%s] | %s %s\n"
       "NY Time: %02d:%02d (%s) | Window: %s\n"
+      "News: %s\n"
       "ATR: %.1f pips | Spread: %.1f pips | Pending: %d | Open: %d\n"
       "Trades Today: %d/%d | Consec Loss: %d/%d | Daily P&L: %.2f%% %s",
       InpTradeComment, accType, _Symbol, EnumToString(_Period),
       ny.hour, ny.min, (ICT_IsNewYorkDST_UTC(ICT_BrokerToUTC(TimeCurrent(), g_tcfg)) ? "EDT" : "EST"),
       ICT_SilverBulletWindowName(winId),
+      g_news.GetHUDStatus(TimeCurrent()),
       (g_pipSize > 0.0 ? g_lastATR / g_pipSize : 0.0),
       ICT_GetCurrentSpreadPips(_Symbol, g_pipSize),
       ICT_CountSymbolPendingOrders(_Symbol, InpMagicNumber),

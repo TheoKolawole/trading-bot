@@ -1,6 +1,6 @@
 # Multi-Strategy Forex Trading Bot Suite (MT5 + Dockerized Wine on Linux VPS)
 
-A modular portfolio of **7 production-hardened MQL5 Expert Advisors** across **5 complementary market-regime strategies** (Moving Average Trend, Multi-Timeframe Pullback/Crossover, Session Range Breakout, Donchian/Turtle Breakout, Regime-Filtered Mean Reversion, and ICT Silver Bullet + ICT 2022 Mentorship Models), packaged with a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime tuned for multi-core Linux VPS deployment.
+A modular portfolio of **9 production-hardened MQL5 Expert Advisors** across **6 complementary market-regime strategies** (Moving Average Trend, Multi-Timeframe Pullback/Crossover, Session Range Breakout, Donchian/Turtle Breakout, Regime-Filtered Mean Reversion, Forex ICT Silver Bullet/2022, and Futures/Indices ICT Silver Bullet/2022), packaged with a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime tuned for multi-core Linux VPS deployment.
 
 > **Demo-First Safety Lock:** Every Expert Advisor ships with `InpAllowLiveTrading = false` by default and refuses to initialize on a live/real broker account until you explicitly enable it after Strategy Tester and Demo forward-testing.
 
@@ -30,11 +30,16 @@ trading-bot/
 ├── bollinger_rsi_mean_reversion/        # Suite 4: Bollinger + RSI + Low-ADX Mean Reversion
 │   ├── src/BollingerRSI_MeanRev_EA.mq5  #   Magic 730300
 │   └── presets/ (3 .set files)
-├── ict_models/                          # Suite 5: ICT Silver Bullet & ICT 2022 Mentorship Models
+├── ict_models/                          # Suite 5: Forex ICT Silver Bullet & ICT 2022 Mentorship Models
 │   ├── include/ICT/                     #   Shared NY DST Time, Structure/FVG/MSS, Risk & Visuals library
 │   ├── src/ICT_SilverBullet_EA.mq5      #   Magic 610200
 │   ├── src/ICT_2022_Mentorship_EA.mq5   #   Magic 620200
 │   └── presets/ (8 .set files)
+├── ict_futures/                         # Suite 6: Futures & Index/Gold CFD ICT Silver Bullet & 2022 Models
+│   ├── include/ICTFutures/              #   Self-contained Handle/Tick engine, ONH/ONL, 09:30 ORH/ORL & EOD flatten
+│   ├── src/ICT_Futures_SilverBullet_EA.mq5 # Magic 630200
+│   ├── src/ICT_Futures_2022_EA.mq5      #   Magic 640200
+│   └── presets/ (6 .set files)
 ├── docker-compose.yml                   # Isolated bridge network, localhost-only VNC, multi-core limits
 └── .env.example                         # Environment & multi-core resource configuration template
 ```
@@ -43,7 +48,7 @@ trading-bot/
 
 ## Strategy Portfolio Matrix (Zero Magic-Number Overlap)
 
-All 7 EAs use distinct `MagicNumber` identifiers so they can run **simultaneously on the same MT5 account** to diversify across trending, breakout, ranging, and ICT liquidity regimes:
+All 9 EAs use distinct `MagicNumber` identifiers so they can run **simultaneously on the same MT5 account** to diversify across trending, breakout, ranging, Forex ICT, and Futures/Indices ICT regimes:
 
 | Strategy Folder | Expert Advisor | Magic Number | Market Regime | Recommended Timeframes | Presets Included |
 | :--- | :--- | :---: | :--- | :---: | :--- |
@@ -52,8 +57,10 @@ All 7 EAs use distinct `MagicNumber` identifiers so they can run **simultaneousl
 | [`session_range_breakout/`](./session_range_breakout/README.md) | `SessionRangeBreakout_EA.mq5` | `710100` | Time-Based Session Liquidity Expansion | `M15` | `london_m15_closed_breakout.set`, `london_m15_oco_stop_orders.set`, `ny_overlap_m15_breakout.set` |
 | [`donchian_turtle_breakout/`](./donchian_turtle_breakout/README.md) | `DonchianTurtle_EA.mq5` | `720200` | Structural Channel Breakout & Pyramiding | `H1`, `H4` | `turtle_sys1_h1_single_unit.set`, `turtle_sys1_h4_pyramiding.set`, `turtle_sys2_h4_macro_trend.set` |
 | [`bollinger_rsi_mean_reversion/`](./bollinger_rsi_mean_reversion/README.md) | `BollingerRSI_MeanRev_EA.mq5` | `730300` | Low-ADX Range / Consolidation Reversion | `M15`, `H1` | `meanrev_m15_reentry_midband.set`, `meanrev_h1_swing_range.set`, `meanrev_m15_asian_quiet.set` |
-| [`ict_models/`](./ict_models/README.md) | `ICT_SilverBullet_EA.mq5` | `610200` | ICT Silver Bullet (1h NY Liquidity Windows) | `M5`, `M15` | `sb_m5_london_nyam.set`, `sb_m5_nyam_strict_liq.set`, `sb_m5_retest_confirm.set`, `sb_m5_eurusd_london_nyam_retest.set` |
-| [`ict_models/`](./ict_models/README.md) | `ICT_2022_Mentorship_EA.mq5` | `620200` | ICT 2022 Sweep → MSS → Discount/Premium FVG | `M5`, `M15` | `ict2022_m5_h1_default.set`, `ict2022_m5_h1_retest.set`, `ict2022_m15_h4_swing.set`, `ict2022_m5_neutral_kz.set` |
+| [`ict_models/`](./ict_models/README.md) | `ICT_SilverBullet_EA.mq5` | `610200` | Forex ICT Silver Bullet (1h NY Windows) | `M5`, `M15` | `sb_m5_london_nyam.set`, `sb_m5_nyam_strict_liq.set`, `sb_m5_retest_confirm.set`, `sb_m5_eurusd_london_nyam_retest.set` |
+| [`ict_models/`](./ict_models/README.md) | `ICT_2022_Mentorship_EA.mq5` | `620200` | Forex ICT 2022 Sweep → MSS → P/D FVG | `M5`, `M15` | `ict2022_m5_h1_default.set`, `ict2022_m5_h1_retest.set`, `ict2022_m15_h4_swing.set`, `ict2022_m5_neutral_kz.set` |
+| [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_SilverBullet_EA.mq5` | `630200` | Futures/Indices ICT Silver Bullet (NQ/ES/Gold) | `M5`, `M15` | `fut_sb_nq_ustec_m5_retest.set`, `fut_sb_es_us500_m5_retest.set`, `fut_sb_gold_xau_m5_retest.set` |
+| [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_2022_EA.mq5` | `640200` | Futures/Indices ICT 2022 (ONH/ONL + 09:30 OR) | `M5`, `M15` | `fut_ict2022_nq_ustec_m5_retest.set`, `fut_ict2022_es_us500_m5_retest.set`, `fut_ict2022_gold_xau_m5_retest.set` |
 
 ---
 

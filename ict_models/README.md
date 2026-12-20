@@ -15,6 +15,7 @@ ict_models/
 │       ├── ICT_Time.mqh         # Broker -> UTC -> America/New_York (exact US & EU DST rules), SB windows, Killzones, NY Midnight Open
 │       ├── ICT_Structure.mqh    # Non-repainting fractal swings, PDH/PDL/PWH/PWL/Asian/London liquidity pools, sweeps, displacement + MSS, FVG, P/D & OTE
 │       ├── ICT_Risk.mqh         # Dynamic % equity sizing, partial TP, R-based Break-Even, ATR trailing, pending-order pre-fill invalidation, daily loss & streak breakers
+│       ├── ICT_NewsFilter.mqh   # Native MT5 Economic Calendar high-impact news blackout + auto FILE_COMMON CSV cache for Strategy Tester
 │       └── ICT_Visuals.mqh      # Chart drawings (FVG boxes, 50% CE lines, MSS & swept liquidity lines — auto-disabled in optimization)
 ├── src/
 │   ├── ICT_SilverBullet_EA.mq5     # Magic 610200 — Strict 1-hour NY Silver Bullet windows
@@ -76,6 +77,17 @@ Implements the strict 4-step **ICT 2022 Mentorship** sequence:
 
 ---
 
+## High-Impact Economic News Blackout Filter (`ICT_NewsFilter.mqh`)
+
+Both Forex ICT EAs include an integrated **native MT5 Economic Calendar blackout filter** (`InpUseNewsFilter = true` by default — zero external DLLs or WebRequest URLs required):
+
+- **Default Window:** Blocks new entries and retest confirmations **`30` minutes before** (`InpNewsMinsBefore`) and **`15` minutes after** (`InpNewsMinsAfter`) **High-Impact** events (`CALENDAR_IMPORTANCE_HIGH`, e.g., CPI, NFP, FOMC, ECB/BoE/BoJ rate decisions). Set `InpIncludeMediumNews = true` to also filter Medium-impact events.
+- **Automatic Currency Detection:** Automatically tracks currencies relevant to the chart symbol (`EUR,USD` for `EURUSDm`, `GBP,USD` for `GBPUSDm`, `USD,JPY` for `USDJPYm`), or override explicitly with `InpNewsCurrencies` (e.g., `"USD,EUR"`).
+- **Pre-News Risk Management:** Cancels unfilled pending limit orders and pending retest setups entering a blackout (`InpCancelPendingOnNews = true`), with optional forced exit of open positions (`InpCloseOpenBeforeNews = false` by default).
+- **Strategy Tester Historical Cache (`FILE_COMMON`):** Because MT5 disables `CalendarValueHistory()` inside Strategy Tester agents, attaching any updated ICT EA once to a live/demo chart automatically exports MT5's multi-year Medium/High calendar history (`2020–present`) to `Common\Files\mt5_high_impact_news.csv` (refreshed every 24 hours). Strategy Tester agents read this shared file automatically via `O(log N)` binary search.
+
+---
+
 ## Deployment to Shared MT5 VPS Container
 
 Both EAs deploy cleanly into your existing `forex-mt5-wine` container without restarting MT5 or interfering with `ma_20_50_200` EAs (`Magic 2050200` / `515200`):
@@ -94,5 +106,6 @@ Then in MT5 **Navigator**: right-click **Expert Advisors → Refresh**.
 
 1. Open **Strategy Tester** (`Ctrl + R`), pick `ICT_SilverBullet_EA.ex5` or `ICT_2022_Mentorship_EA.ex5`.
 2. Set **Modeling:** `1 minute OHLC` (or `Every tick based on real ticks` for final validation), **Date:** `2–3 years`, and **Forward:** `1/3` (out-of-sample check).
-3. On **Inputs**, right-click → **Load** → choose any of the 6 `sb_*.set` or `ict2022_*.set` presets (pre-configured for Exness `GMT+0`).
-4. Recommended initial pairs: `EURUSDm`, `GBPUSDm`, `USDJPYm` on **`M5`** or **`M15`**.
+3. On **Inputs**, right-click → **Load** → choose any of the 8 `sb_*.set` or `ict2022_*.set` presets (pre-configured for Exness `GMT+0`).
+4. *(For news-filtered backtests)* Attach any ICT EA once to a live Demo chart so it exports `Common\Files\mt5_high_impact_news.csv`, then run Strategy Tester.
+5. Recommended initial pairs: `EURUSDm`, `GBPUSDm`, `USDJPYm` on **`M5`** or **`M15`**.
