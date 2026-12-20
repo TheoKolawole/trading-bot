@@ -1,0 +1,96 @@
+# ICT Algorithmic Trading Models (Silver Bullet & ICT 2022 Mentorship Model)
+
+Modular, non-repainting **MQL5 Expert Advisors** implementing two flagship **ICT (Inner Circle Trader)** models with exact mathematical **America/New_York (EST/EDT) DST conversion**, objective liquidity pool & sweep tracking, displacement + Market Structure Shift (MSS), Fair Value Gap (FVG) limit/retest execution, and institutional risk guards.
+
+> **Safety Notice:** Both EAs ship with `InpAllowLiveTrading = false` by default and refuse to initialize on real/live accounts until thoroughly validated in MT5 Strategy Tester (with out-of-sample Forward testing) and Demo forward-testing.
+
+---
+
+## Architecture & Shared Core Library
+
+```text
+ict_models/
+├── include/
+│   └── ICT/
+│       ├── ICT_Time.mqh         # Broker -> UTC -> America/New_York (exact US & EU DST rules), SB windows, Killzones, NY Midnight Open
+│       ├── ICT_Structure.mqh    # Non-repainting fractal swings, PDH/PDL/PWH/PWL/Asian/London liquidity pools, sweeps, displacement + MSS, FVG, P/D & OTE
+│       ├── ICT_Risk.mqh         # Dynamic % equity sizing, partial TP, R-based Break-Even, ATR trailing, pending-order pre-fill invalidation, daily loss & streak breakers
+│       └── ICT_Visuals.mqh      # Chart drawings (FVG boxes, 50% CE lines, MSS & swept liquidity lines — auto-disabled in optimization)
+├── src/
+│   ├── ICT_SilverBullet_EA.mq5     # Magic 610200 — Strict 1-hour NY Silver Bullet windows
+│   └── ICT_2022_Mentorship_EA.mq5  # Magic 620200 — 4-step ICT 2022 Mentorship Model
+├── presets/
+│   ├── sb_m5_london_nyam.set       # Silver Bullet M5: London (03-04 NY) + NY AM (10-11 NY), 2.2R TP
+│   ├── sb_m5_nyam_strict_liq.set   # Silver Bullet M5: NY AM only, H1 bias, Opposing Liquidity TP + Partial TP
+│   ├── sb_m5_retest_confirm.set    # Silver Bullet M5: Retest-close market confirmation across all 3 windows
+│   ├── ict2022_m5_h1_default.set   # ICT 2022 M5: H1 bias, London & NY AM KZ, Sweep -> MSS -> Discount/Premium FVG -> Liquidity TP
+│   ├── ict2022_m15_h4_swing.set    # ICT 2022 M15: H4 swing bias, 3.0R TP, no premature BE (spread-resilient)
+│   └── ict2022_m5_neutral_kz.set   # ICT 2022 M5: Neutral-bias pure sweep reversals, 50% FVG CE, 2.5R TP
+├── scripts/
+│   └── deploy_ict.sh               # Deploys includes, EAs & presets into shared `forex-mt5-wine` container & compiles via MetaEditor64
+└── README.md
+```
+
+---
+
+## Broker Timezone & Exact NY DST Handling
+
+ICT windows are defined in **New York Local Time (`America/New_York`)**, which shifts between **EST (UTC-5)** and **EDT (UTC-4)** on the 2nd Sunday of March and 1st Sunday of November.
+
+`ICT_Time.mqh` converts every historical and live candle timestamp using exact mathematical DST formulas (zero lookahead, works identically across multi-year Strategy Tester backtests):
+
+| Broker Server Type | `InpBrokerBaseGMTOffset` | `InpBrokerDSTMode` |
+| :--- | :--- | :--- |
+| **Exness (Default)** | `0` | `BROKER_DST_NONE` (`0`) |
+| **IC Markets / Pepperstone / FTMO (US-aligned EET)** | `2` | `BROKER_DST_US` (`1`) |
+| **EU-DST EET Brokers** | `2` | `BROKER_DST_EU` (`2`) |
+
+---
+
+## Model 1: `ICT_SilverBullet_EA.mq5` (`Magic 610200`)
+
+1. **Strict 1-Hour NY Windows:**
+   - **London Open Silver Bullet:** `03:00 – 04:00 NY`
+   - **NY AM Silver Bullet:** `10:00 – 11:00 NY`
+   - **NY PM Silver Bullet:** `14:00 – 15:00 NY`
+   - Maximum `1` filled trade per window (restart-safe via MT5 deal history).
+2. **Liquidity Sweep + Displacement MSS + FVG:**
+   - Checks for a fresh pre-window or in-window sweep of `PDH/PDL`, `Asian H/L`, `London H/L`, or confirmed structural swings, followed by a displaced Fair Value Gap (`body >= 0.80 × ATR`, `body/range >= 0.50`, `gap >= 0.25 × ATR`) with closed-bar `MSS`.
+3. **Execution & Pre-Fill Invalidation:**
+   - **Limit Mode (default):** Places a `BUY_LIMIT` / `SELL_LIMIT` at FVG Near Edge, 25% inside, or 50% Consequent Encroachment (using `ORDER_TIME_GTC` for universal broker compatibility, with exact expiry enforced on tick). Automatically cancels unfilled orders if price hits `1.5R` before retracing, breaches SL, or the window + grace period expires.
+   - **Retest-Close Mode:** Waits for a closed candle wick into the FVG + directional rejection close.
+   - Enforces ICT's minimum draw-on-liquidity floor (`InpMinTargetPips = 10.0`).
+
+---
+
+## Model 2: `ICT_2022_Mentorship_EA.mq5` (`Magic 620200`)
+
+Implements the strict 4-step **ICT 2022 Mentorship** sequence:
+
+1. **Context & Killzone:** Configurable bias (`HTF EMA`, `NY Midnight Open`, `Both`, or `Neutral`) within active **London (`02:00–05:00 NY`)**, **NY AM (`07:00–11:00 NY`)**, and **NY PM (`13:30–16:00 NY`)** Killzones.
+2. **Mandatory Liquidity Sweep:** Raids fresh external/session liquidity (`PDH/PDL`, `PWH/PWL`, `Asian H/L`, `London H/L`, or confirmed structural swings).
+3. **Displacement + MSS + FVG + Dealing Range:** Requires a closed break of the opposing confirmed swing (`MSS`) with an unmitigated displacement FVG, then checks **Discount (`<= 50%`) for Buys** and **Premium (`>= 50%`) for Sells** (plus optional strict **OTE `0.618–0.786`** confluence).
+4. **FVG Entry & Opposing Liquidity Target:** Places limit or retest-close entry, puts structural SL beyond the **Sweep Extreme** + ATR buffer, and targets the nearest **Opposing Liquidity Pool** within `[2.0R, 4.0R]` (falling back cleanly to `2.5R`), with optional **Partial TP** (`50%` at `1.5R`) and **Break-Even**.
+
+---
+
+## Deployment to Shared MT5 VPS Container
+
+Both EAs deploy cleanly into your existing `forex-mt5-wine` container without restarting MT5 or interfering with `ma_20_50_200` EAs (`Magic 2050200` / `515200`):
+
+```bash
+cd /opt/trading-bot/ict_models
+chmod +x scripts/deploy_ict.sh
+./scripts/deploy_ict.sh
+```
+
+Then in MT5 **Navigator**: right-click **Expert Advisors → Refresh**.
+
+---
+
+## Strategy Tester Backtesting Guide
+
+1. Open **Strategy Tester** (`Ctrl + R`), pick `ICT_SilverBullet_EA.ex5` or `ICT_2022_Mentorship_EA.ex5`.
+2. Set **Modeling:** `1 minute OHLC` (or `Every tick based on real ticks` for final validation), **Date:** `2–3 years`, and **Forward:** `1/3` (out-of-sample check).
+3. On **Inputs**, right-click → **Load** → choose any of the 6 `sb_*.set` or `ict2022_*.set` presets (pre-configured for Exness `GMT+0`).
+4. Recommended initial pairs: `EURUSDm`, `GBPUSDm`, `USDJPYm` on **`M5`** or **`M15`**.

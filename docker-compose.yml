@@ -1,0 +1,66 @@
+name: trading-bot-suite
+
+services:
+  mt5-wine:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile
+    container_name: forex-mt5-suite
+    restart: unless-stopped
+    # Tuned for a dedicated / multi-core Linux VPS (adjust via .env to match your VPS specs)
+    cpus: ${CPU_LIMIT:-3.5}
+    mem_limit: ${MEM_LIMIT:-4g}
+    memswap_limit: ${MEMSWAP_LIMIT:-6g}
+    pids_limit: ${PIDS_LIMIT:-1024}
+    shm_size: ${SHM_SIZE:-1g}
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - trading-suite-net
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-UTC}
+      SCREEN_RESOLUTION: ${SCREEN_RESOLUTION:-1600x900x24}
+      VNC_PASSWORD: ${VNC_PASSWORD:-changeme_before_deploy}
+      MT5_INSTALLER: ${MT5_INSTALLER:-mt5setup.exe}
+      MT5_AUTO_INSTALL: ${MT5_AUTO_INSTALL:-true}
+    ports:
+      # Bound strictly to 127.0.0.1 — access securely via SSH port forwarding
+      - "127.0.0.1:${NOVNC_PORT:-6080}:6080"
+      - "127.0.0.1:${VNC_PORT:-5900}:5900"
+    volumes:
+      # Persistent Wine prefix, MT5 installation, broker sessions, tick history & chart profiles
+      - mt5_suite_data:/config
+      # Read-only mounts for all 5 strategy suites
+      - ./ma_20_50_200:/workspace/strategies/ma_20_50_200:ro
+      - ./session_range_breakout:/workspace/strategies/session_range_breakout:ro
+      - ./donchian_turtle_breakout:/workspace/strategies/donchian_turtle_breakout:ro
+      - ./bollinger_rsi_mean_reversion:/workspace/strategies/bollinger_rsi_mean_reversion:ro
+      - ./ict_models:/workspace/strategies/ict_models:ro
+      # Optional custom broker mt5setup.exe folder
+      - ./installers:/installers
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f websockify >/dev/null && pgrep -f Xvfb >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "15m"
+        max-file: "3"
+
+networks:
+  trading-suite-net:
+    name: trading_suite_isolated_net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+
+volumes:
+  mt5_suite_data:
+    name: forex_mt5_suite_data

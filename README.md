@@ -1,7 +1,117 @@
-# trading-bot
+# Multi-Strategy Forex Trading Bot Suite (MT5 + Dockerized Wine on Linux VPS)
 
-Algorithmic trading bots and MetaTrader 5 deployment setups.
+A modular portfolio of **7 production-hardened MQL5 Expert Advisors** across **5 complementary market-regime strategies** (Moving Average Trend, Multi-Timeframe Pullback/Crossover, Session Range Breakout, Donchian/Turtle Breakout, Regime-Filtered Mean Reversion, and ICT Silver Bullet + ICT 2022 Mentorship Models), packaged with a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime tuned for multi-core Linux VPS deployment.
 
-## Bots
+> **Demo-First Safety Lock:** Every Expert Advisor ships with `InpAllowLiveTrading = false` by default and refuses to initialize on a live/real broker account until you explicitly enable it after Strategy Tester and Demo forward-testing.
 
-- [`ma_20_50_200/`](./ma_20_50_200/README.md) — MQL5 Expert Advisors (`MA_20_50_200_EA.mq5`, `MTF_TrendPullback_EA.mq5`) with Dockerized Wine + MetaTrader 5 + noVNC runtime for Linux VPS deployment.
+---
+
+## Repository Architecture
+
+```text
+trading-bot/
+├── docker/
+│   ├── Dockerfile                       # Ubuntu 22.04 + WineHQ Staging 12.0 + noVNC v1.5.0
+│   └── start.sh                         # 1600x900x24 Xvfb, x11vnc, websockify, MT5 /portable watchdog
+├── scripts/
+│   ├── setup_vps.sh                     # One-command fresh VPS bootstrap (auto-tunes CPU/RAM + compiles all EAs)
+│   ├── deploy_eas.sh                    # Compiles all 7 EAs (or 1 target strategy) & installs all 21 presets
+│   └── backup_mt5.sh                    # Archives MT5 config, profiles, presets, and logs
+├── ma_20_50_200/                        # Suite 1: 20/50/200 MA & Multi-Timeframe H1 -> M5/M15
+│   ├── src/MA_20_50_200_EA.mq5          #   Magic 2050200
+│   ├── src/MTF_TrendPullback_EA.mq5     #   Magic 515200
+│   └── presets/ (6 .set files)
+├── session_range_breakout/              # Suite 2: Asian/Pre-NY Box -> London & NY Session Breakout
+│   ├── src/SessionRangeBreakout_EA.mq5  #   Magic 710100
+│   └── presets/ (3 .set files)
+├── donchian_turtle_breakout/            # Suite 3: Donchian / Turtle System 1 (20/10) & System 2 (55/20)
+│   ├── src/DonchianTurtle_EA.mq5        #   Magic 720200
+│   └── presets/ (3 .set files)
+├── bollinger_rsi_mean_reversion/        # Suite 4: Bollinger + RSI + Low-ADX Mean Reversion
+│   ├── src/BollingerRSI_MeanRev_EA.mq5  #   Magic 730300
+│   └── presets/ (3 .set files)
+├── ict_models/                          # Suite 5: ICT Silver Bullet & ICT 2022 Mentorship Models
+│   ├── include/ICT/                     #   Shared NY DST Time, Structure/FVG/MSS, Risk & Visuals library
+│   ├── src/ICT_SilverBullet_EA.mq5      #   Magic 610200
+│   ├── src/ICT_2022_Mentorship_EA.mq5   #   Magic 620200
+│   └── presets/ (6 .set files)
+├── docker-compose.yml                   # Isolated bridge network, localhost-only VNC, multi-core limits
+└── .env.example                         # Environment & multi-core resource configuration template
+```
+
+---
+
+## Strategy Portfolio Matrix (Zero Magic-Number Overlap)
+
+All 7 EAs use distinct `MagicNumber` identifiers so they can run **simultaneously on the same MT5 account** to diversify across trending, breakout, ranging, and ICT liquidity regimes:
+
+| Strategy Folder | Expert Advisor | Magic Number | Market Regime | Recommended Timeframes | Presets Included |
+| :--- | :--- | :---: | :--- | :---: | :--- |
+| [`ma_20_50_200/`](./ma_20_50_200/README.md) | `MA_20_50_200_EA.mq5` | `2050200` | Swing Trend Crossover / Pullback | `H1`, `H4` | `eurusd_h1_default.set`, `h4_option1_crossover.set`, `h4_option2_pullback_adx.set` |
+| [`ma_20_50_200/`](./ma_20_50_200/README.md) | `MTF_TrendPullback_EA.mq5` | `515200` | Intraday Multi-TF (`H1` Trend → `M5`/`M15`) | `M15`, `M5` | `mtf_m15_h1_3pair.set`, `mtf_m15_h1_cross.set`, `mtf_m5_h1_single.set` |
+| [`session_range_breakout/`](./session_range_breakout/README.md) | `SessionRangeBreakout_EA.mq5` | `710100` | Time-Based Session Liquidity Expansion | `M15` | `london_m15_closed_breakout.set`, `london_m15_oco_stop_orders.set`, `ny_overlap_m15_breakout.set` |
+| [`donchian_turtle_breakout/`](./donchian_turtle_breakout/README.md) | `DonchianTurtle_EA.mq5` | `720200` | Structural Channel Breakout & Pyramiding | `H1`, `H4` | `turtle_sys1_h1_single_unit.set`, `turtle_sys1_h4_pyramiding.set`, `turtle_sys2_h4_macro_trend.set` |
+| [`bollinger_rsi_mean_reversion/`](./bollinger_rsi_mean_reversion/README.md) | `BollingerRSI_MeanRev_EA.mq5` | `730300` | Low-ADX Range / Consolidation Reversion | `M15`, `H1` | `meanrev_m15_reentry_midband.set`, `meanrev_h1_swing_range.set`, `meanrev_m15_asian_quiet.set` |
+| [`ict_models/`](./ict_models/README.md) | `ICT_SilverBullet_EA.mq5` | `610200` | ICT Silver Bullet (1h NY Liquidity Windows) | `M5`, `M15` | `sb_m5_london_nyam.set`, `sb_m5_nyam_strict_liq.set`, `sb_m5_retest_confirm.set` |
+| [`ict_models/`](./ict_models/README.md) | `ICT_2022_Mentorship_EA.mq5` | `620200` | ICT 2022 Sweep → MSS → Discount/Premium FVG | `M5`, `M15` | `ict2022_m5_h1_default.set`, `ict2022_m15_h4_swing.set`, `ict2022_m5_neutral_kz.set` |
+
+---
+
+## Deploying on Your Larger RAM & CPU Linux VPS
+
+### Recommended VPS Specs
+- **Architecture:** `x86_64` (`amd64`) Ubuntu 22.04 or 24.04 LTS *(Wine requires x86_64, not ARM)*
+- **CPU & RAM:** **4+ vCPU / 8 GB RAM** (ideal for multi-core parallel Strategy Tester optimization + running multiple charts smoothly; **2 vCPU / 4 GB RAM** minimum)
+- **Disk:** **40+ GB NVMe/SSD** (gives plenty of room for multi-year Exness/broker real-tick history caches)
+
+### Option A — One-Command Automated Setup (`setup_vps.sh`)
+
+```bash
+git clone <YOUR_REPO_URL> /opt/trading-bot
+cd /opt/trading-bot
+chmod +x scripts/*.sh docker/start.sh
+./scripts/setup_vps.sh
+```
+
+`setup_vps.sh` automatically:
+1. Installs Docker Engine + Compose if missing.
+2. Generates `.env` (`chmod 600`) with a random 16-character `VNC_PASSWORD` and auto-tunes `CPU_LIMIT`, `MEM_LIMIT`, and `SHM_SIZE` to your VPS hardware (leaving ~15% CPU and ~1 GB RAM headroom for the host OS).
+3. Builds and starts `forex-mt5-suite` on an isolated bridge network (`172.29.0.0/24`) with `1600x900x24` TrueColor resolution.
+4. Waits for first-boot MT5 portable setup and compiles **all 7 Expert Advisors** + installs **all 21 `.set` presets** into both `MQL5/Presets/` and `MQL5/Profiles/Tester/`.
+
+### Option B — Manual Control
+
+```bash
+cp .env.example .env
+nano .env                      # Set VNC_PASSWORD and desired CPU_LIMIT / MEM_LIMIT
+chmod 600 .env
+docker compose up -d --build
+./scripts/deploy_eas.sh        # Compile all 7 EAs (or pass one folder, e.g. ./scripts/deploy_eas.sh session_range_breakout)
+```
+
+---
+
+## Connecting via SSH-Tunneled noVNC
+
+Ports `6080` and `5900` are bound strictly to `127.0.0.1` on the VPS so VNC is never exposed to the public internet.
+
+1. Retrieve your VNC password:
+   ```bash
+   grep '^VNC_PASSWORD=' /opt/trading-bot/.env
+   ```
+2. Open an SSH tunnel from your local PC:
+   ```bash
+   ssh -L 6080:127.0.0.1:6080 user@YOUR_VPS_IP
+   ```
+3. Open in your browser:
+   ```text
+   http://127.0.0.1:6080/vnc.html?host=127.0.0.1&port=6080&path=websockify&encrypt=0&resize=scale&autoconnect=1
+   ```
+
+---
+
+## Backtesting & Portfolio Allocation Best Practices
+
+1. **Out-of-Sample Forward Validation:** In MT5 Strategy Tester (`Ctrl+R`), test over **3+ years** with **Modeling = `1 minute OHLC`** (for fast screening) followed by **`Every tick based on real ticks`** (for final spread/slippage validation), and set **Forward = `1/3`** so the final year is strictly out-of-sample.
+2. **Multi-Core Speed:** On a 4-vCPU or 8-vCPU VPS, check the **Agents** tab in Strategy Tester — MT5 automatically utilizes all local cores in parallel (`SHM_SIZE=1g` and `PIDS_LIMIT=1024` in `docker-compose.yml` are pre-sized for multi-agent runs).
+3. **Balanced Portfolio Risk:** When running multiple EAs together on one account (e.g., `SessionRangeBreakout_EA` on `M15` + `DonchianTurtle_EA` on `H4` + `BollingerRSI_MeanRev_EA` on `M15`), dial per-trade risk to **`0.50%`** per EA so simultaneous signals across uncorrelated strategies stay comfortable and well below your daily loss circuit breaker.
