@@ -1,0 +1,15 @@
+# Environment secrets
+.env
+
+# Broker installers & compiled binaries
+installers/*.exe
+*.ex5
+
+# Backups & logs
+backups/
+*.log
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+.vscode/

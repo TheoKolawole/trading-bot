@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Backup MT5 MQL5 data, presets, profiles, and logs from the running Docker container.
+set -euo pipefail
+
+CONTAINER_NAME="${CONTAINER_NAME:-forex-mt5-wine}"
+BACKUP_DIR="${BACKUP_DIR:-./backups}"
+TIMESTAMP="$(date -u '+%Y%m%d_%H%M%S')"
+OUT_FILE="${BACKUP_DIR}/mt5_backup_${TIMESTAMP}.tar.gz"
+
+mkdir -p "${BACKUP_DIR}"
+
+if ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
+    echo "ERROR: Container '${CONTAINER_NAME}' is not running."
+    exit 1
+fi
+
+echo "==> Backing up MT5 profiles, config, presets, and logs to ${OUT_FILE}..."
+
+docker exec "${CONTAINER_NAME}" bash -euo pipefail -c '
+    WINEPREFIX="${WINEPREFIX:-/config/.wine}"
+    MT5_EXE="$(find "${WINEPREFIX}/drive_c/Program Files" "${WINEPREFIX}/drive_c/Program Files (x86)" \
+        -maxdepth 3 -type f -iname "terminal64.exe" 2>/dev/null | head -n 1 || true)"
+    if [ -z "${MT5_EXE}" ]; then
+        echo "ERROR: MetaTrader 5 installation not found." >&2
+        exit 1
+    fi
+    MT5_DIR="$(dirname "${MT5_EXE}")"
+    cd "${MT5_DIR}"
+    tar -czf - \
+        --ignore-failed-read \
+        config \
+        profiles \
+        MQL5/Experts \
+        MQL5/Presets \
+        MQL5/Logs 2>/dev/null || true
+' > "${OUT_FILE}"
+
+echo "==> Backup saved: ${OUT_FILE} ($(du -h "${OUT_FILE}" | cut -f1))"
