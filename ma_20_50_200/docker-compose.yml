@@ -1,3 +1,5 @@
+name: trading-bot
+
 services:
   mt5-wine:
     build:
