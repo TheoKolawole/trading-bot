@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -9,6 +10,12 @@ from pydantic import BaseModel, Field
 
 from . import auth, config, db
 from .bridge import bridge
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger("trading_dashboard.api")
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -343,17 +350,50 @@ async def emergency_flatten(body: FlattenRequest, request: Request, sess: dict =
     return res
 
 
-# --- Detailed Activity Logs, Audit Logs & Data Exports
+# --- Detailed Activity Logs, MT5 Native Logs, Audit Logs & Data Exports
 @app.get("/api/logs")
 async def api_logs(
     event: Optional[str] = Query(default=None),
+    severity: Optional[str] = Query(default=None),
+    level: Optional[str] = Query(default=None),
     magic: Optional[int] = Query(default=None),
     symbol: Optional[str] = Query(default=None),
+    ticket: Optional[int] = Query(default=None),
     search: Optional[str] = Query(default=None),
+    days: int = Query(default=0, ge=0, le=3650),
     limit: int = Query(default=200, ge=1, le=1000),
     _sess: dict = Depends(auth.require_auth),
 ):
-    return {"logs": db.get_activity_logs(event=event, magic=magic, symbol=symbol, search=search, limit=limit)}
+    sev = severity or level
+    return {
+        "logs": db.get_activity_logs(
+            event=event,
+            severity=sev,
+            magic=magic,
+            symbol=symbol,
+            ticket=ticket,
+            days=days,
+            search=search,
+            limit=limit,
+        ),
+        "facets": db.get_log_facets(days=days if days > 0 else 30),
+    }
+
+
+@app.get("/api/logs/mt5")
+async def api_mt5_logs(
+    source: Literal["experts", "terminal"] = Query(default="experts"),
+    filename: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    lines: int = Query(default=200, ge=10, le=1000),
+    _sess: dict = Depends(auth.require_auth),
+):
+    return bridge.read_mt5_logs(source=source, filename=filename, lines=lines, search=search)
+
+
+@app.get("/api/telemetry/health")
+async def api_telemetry_health(_sess: dict = Depends(auth.require_auth)):
+    return bridge.get_telemetry_health()
 
 
 @app.get("/api/audit")
@@ -362,8 +402,13 @@ async def api_audit(limit: int = Query(default=100, ge=1, le=500), _sess: dict =
 
 
 @app.get("/api/trades/export.csv")
-async def export_trades_csv(days: int = Query(default=365, ge=1, le=3650), _sess: dict = Depends(auth.require_auth)):
-    csv_text = db.export_trades_csv(days=days)
+async def export_trades_csv(
+    days: int = Query(default=365, ge=1, le=3650),
+    magic: Optional[int] = Query(default=None),
+    symbol: Optional[str] = Query(default=None),
+    _sess: dict = Depends(auth.require_auth),
+):
+    csv_text = db.export_trades_csv(days=days, magic=magic, symbol=symbol)
     return PlainTextResponse(
         content=csv_text,
         media_type="text/csv",
@@ -371,9 +416,38 @@ async def export_trades_csv(days: int = Query(default=365, ge=1, le=3650), _sess
     )
 
 
+@app.get("/api/dataset/export.jsonl")
+async def export_dataset_jsonl(
+    days: int = Query(default=365, ge=1, le=3650),
+    magic: Optional[int] = Query(default=None),
+    symbol: Optional[str] = Query(default=None),
+    _sess: dict = Depends(auth.require_auth),
+):
+    jsonl_text = db.export_ml_dataset_jsonl(days=days, magic=magic, symbol=symbol)
+    return PlainTextResponse(
+        content=jsonl_text,
+        media_type="application/x-ndjson",
+        headers={"Content-Disposition": "attachment; filename=trading_bot_ml_dataset.jsonl"},
+    )
+
+
 @app.get("/api/logs/export.json")
-async def export_logs_json(limit: int = Query(default=2000, ge=1, le=10000), _sess: dict = Depends(auth.require_auth)):
-    return {"exported_logs": db.get_activity_logs(limit=limit)}
+async def export_logs_json(
+    event: Optional[str] = Query(default=None),
+    severity: Optional[str] = Query(default=None),
+    level: Optional[str] = Query(default=None),
+    magic: Optional[int] = Query(default=None),
+    symbol: Optional[str] = Query(default=None),
+    days: int = Query(default=0, ge=0, le=3650),
+    limit: int = Query(default=2000, ge=1, le=10000),
+    _sess: dict = Depends(auth.require_auth),
+):
+    sev = severity or level
+    return {
+        "exported_logs": db.get_activity_logs(
+            event=event, severity=sev, magic=magic, symbol=symbol, days=days, limit=limit
+        )
+    }
 
 
 # --- Authenticated Live WebSocket Stream

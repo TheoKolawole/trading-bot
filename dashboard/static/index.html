@@ -382,12 +382,36 @@
                 <option value="90">90 Days</option>
                 <option value="365" selected>1 Year</option>
               </select>
-              <a class="btn btn-ghost btn-sm" href="/api/trades/export.csv">Export Trades CSV</a>
-              <a class="btn btn-ghost btn-sm" href="/api/logs/export.json" target="_blank">Export Telemetry JSON</a>
+              <a id="anExportCsvBtn" class="btn btn-ghost btn-sm" href="/api/trades/export.csv">Export Trades CSV</a>
+              <a id="anExportJsonlBtn" class="btn btn-ghost btn-sm" href="/api/dataset/export.jsonl">Export ML Dataset (JSONL)</a>
+              <a id="anExportLogsBtn" class="btn btn-ghost btn-sm" href="/api/logs/export.json" target="_blank">Export Telemetry JSON</a>
             </div>
           </div>
 
           <div id="insightsList" class="insights-grid"></div>
+
+          <div class="kpi-grid" id="anMgmtGrid">
+            <div class="kpi-card">
+              <span class="kpi-label">Winner Capture / Giveback</span>
+              <strong class="kpi-val mono" id="anCaptureVal">--</strong>
+              <span class="kpi-sub mono" id="anGivebackVal">Giveback: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Avg Time to MFE / MAE</span>
+              <strong class="kpi-val mono" id="anTimingVal">--</strong>
+              <span class="kpi-sub mono" id="anSpreadVal">Avg Spread: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Active Mgmt Actions</span>
+              <strong class="kpi-val mono" id="anMgmtCounts">--</strong>
+              <span class="kpi-sub mono" id="anExitCounts">Signal Exits: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Guards &amp; Exec Errors</span>
+              <strong class="kpi-val mono" id="anErrorCounts">--</strong>
+              <span class="kpi-sub mono" id="anCancelCounts">Pending Canceled: --</span>
+            </div>
+          </div>
 
           <div class="grid-2">
             <div class="card">
@@ -443,48 +467,147 @@
               </div>
             </div>
           </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>Exit Reason &amp; Direction Attribution</h3>
+                <span class="muted">How trades are closing (TP, SL, EA Exit, Manual)</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Exit / Side</th>
+                      <th class="num">Trades</th>
+                      <th class="num">WR</th>
+                      <th class="num">Avg R</th>
+                      <th class="num">Net P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody id="exitReasonBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>Feature &amp; Confluence Attribution</h3>
+                <span class="muted">Performance lift by OB, SMT, Sweep Pool &amp; Entry Mode</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Feature Tag</th>
+                      <th class="num">Trades</th>
+                      <th class="num">WR</th>
+                      <th class="num">Avg R</th>
+                      <th class="num">Net P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody id="featureAttrBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         </section>
 
         <!-- TAB 5: DETAILED ACTIVITY & AUDIT LOGS -->
         <section id="tab-logs" class="tab-panel">
           <div class="section-head">
-            <h2>Detailed Activity &amp; Security Audit Logs</h2>
+            <h2>Detailed Activity, MT5 Native &amp; Audit Logs</h2>
             <div class="toolbar">
+              <select id="logMagicFilter" class="select-sm">
+                <option value="">All Strategies</option>
+              </select>
+              <select id="logLevelFilter" class="select-sm">
+                <option value="">All Severities</option>
+                <option value="ERROR">ERROR</option>
+                <option value="RISK">RISK</option>
+                <option value="WARN">WARN</option>
+                <option value="TRADE">TRADE</option>
+                <option value="MANAGE">MANAGE</option>
+                <option value="SIGNAL">SIGNAL</option>
+                <option value="INFO">INFO</option>
+              </select>
               <select id="logEventFilter" class="select-sm">
                 <option value="">All Event Types</option>
                 <option value="TRADE_OPENED">TRADE_OPENED</option>
+                <option value="DEAL_FILLED">DEAL_FILLED</option>
                 <option value="TRADE_CLOSED">TRADE_CLOSED</option>
+                <option value="TRADE_PARTIAL_CLOSED">TRADE_PARTIAL_CLOSED</option>
+                <option value="TRADE_PARTIAL_TP">TRADE_PARTIAL_TP</option>
+                <option value="TRADE_BE_MOVED">TRADE_BE_MOVED</option>
+                <option value="TRADE_TRAIL_MOVED">TRADE_TRAIL_MOVED</option>
+                <option value="TRADE_SIGNAL_EXIT">TRADE_SIGNAL_EXIT</option>
+                <option value="EOD_FLATTEN">EOD_FLATTEN</option>
+                <option value="PENDING_CANCELED">PENDING_CANCELED</option>
+                <option value="PYRAMID_STOPS_SYNCED">PYRAMID_STOPS_SYNCED</option>
                 <option value="SETUP_ARMED">SETUP_ARMED</option>
                 <option value="SETUP_SKIPPED">SETUP_SKIPPED</option>
+                <option value="RISK_CIRCUIT_BREAKER">RISK_CIRCUIT_BREAKER</option>
                 <option value="ORDER_ERROR">ORDER_ERROR</option>
+                <option value="EA_STARTED">EA_STARTED</option>
+                <option value="EA_STOPPED">EA_STOPPED</option>
                 <option value="EA_PAUSED">EA_PAUSED</option>
                 <option value="EA_RESUMED">EA_RESUMED</option>
+                <option value="BRIDGE_STARTED">BRIDGE_STARTED</option>
+                <option value="BRIDGE_STOPPED">BRIDGE_STOPPED</option>
               </select>
-              <input id="logSearchInput" class="input-sm" type="text" placeholder="Search symbol, reason, sweep..." />
+              <select id="logDaysFilter" class="select-sm">
+                <option value="1">24 Hours</option>
+                <option value="7" selected>7 Days</option>
+                <option value="30">30 Days</option>
+                <option value="0">All Time</option>
+              </select>
+              <input id="logSearchInput" class="input-sm" type="text" placeholder="Search symbol, reason, ADX, sweep..." />
               <button id="refreshLogsBtn" class="btn btn-ghost btn-sm">Refresh</button>
+              <a id="logsExportJsonBtn" class="btn btn-ghost btn-sm" href="/api/logs/export.json" target="_blank">Export JSON</a>
             </div>
+          </div>
+
+          <div id="telemetryHealthStrip" class="health-strip mono-sm muted">
+            Loading telemetry pipeline health...
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h3>Structured EA Decision &amp; Execution Telemetry</h3>
-              <span class="muted">Every armed setup, skip reason, fill slippage &amp; MFE/MAE exit</span>
+              <h3>Structured EA Decision, Management &amp; Execution Telemetry</h3>
+              <span class="muted">Every setup, skip, fill slippage, BE/trail/partial move &amp; MFE/MAE exit (click JSON to inspect)</span>
             </div>
             <div class="table-wrap">
               <table class="data-table mono-sm">
                 <thead>
                   <tr>
                     <th>Time (UTC)</th>
+                    <th>Lvl</th>
                     <th>Event</th>
                     <th>EA</th>
                     <th>Symbol</th>
                     <th>Dir</th>
-                    <th>Reason / Telemetry Details</th>
+                    <th>Reason &amp; Structured Telemetry</th>
                   </tr>
                 </thead>
                 <tbody id="activityLogBody"></tbody>
               </table>
             </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Native MT5 Terminal &amp; MQL5 Experts Logs</h3>
+              <div class="toolbar">
+                <select id="mt5LogSource" class="select-sm">
+                  <option value="experts" selected>MQL5 Experts Logs</option>
+                  <option value="terminal">MT5 Terminal Journal</option>
+                </select>
+                <select id="mt5LogFile" class="select-sm"></select>
+                <input id="mt5LogSearch" class="input-sm" type="text" placeholder="Filter raw log lines..." />
+                <button id="refreshMt5LogsBtn" class="btn btn-ghost btn-sm">Reload</button>
+              </div>
+            </div>
+            <pre id="mt5LogOutput" class="raw-log-box mono-sm">Select Reload to inspect MT5 logs...</pre>
           </div>
 
           <div class="card">

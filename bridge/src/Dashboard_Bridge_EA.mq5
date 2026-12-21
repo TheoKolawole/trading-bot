@@ -6,7 +6,7 @@
 //|  - Zero DLLs, Atomic FILE_COMMON protocol, Demo-First Safety     |
 //+------------------------------------------------------------------+
 #property copyright "Trading Bot Command Center"
-#property version   "1.00"
+#property version   "1.10"
 #property strict
 
 #include <Trade\Trade.mqh>
@@ -37,7 +37,7 @@ struct SPosExcursion
    int      dir;          // +1 BUY, -1 SELL
    double   openPrice;
    double   initialSL;
-   double   riskDist;     // Abs(openPrice - initialSL) or ATR fallback
+   double   riskDist;     // Abs(openPrice - initialSL) or smart fallback
    double   maxFavPrice;
    double   maxAdvPrice;
    double   mfeR;
@@ -46,6 +46,12 @@ struct SPosExcursion
    double   maeUsd;
    datetime openTime;
    datetime closedSince;
+   datetime mfeTime;
+   datetime maeTime;
+   int      partialCount;
+   double   partialRealizedPnl;
+   double   entrySpreadPips;
+   double   initialVol;
 };
 
 CTrade        g_trade;
@@ -61,14 +67,11 @@ string        g_watchSymbols[];
 const ulong   KNOWN_MAGICS[9] = { 610200, 620200, 630200, 640200, 2050200, 515200, 710100, 720200, 730300 };
 
 //+------------------------------------------------------------------+
-//| Helper: Pip size for display & SL/TP calculations                |
+//| Helper: Pip / Handle size for display & SL/TP calculations       |
 //+------------------------------------------------------------------+
 double Bridge_PipSize(const string symbol)
 {
-   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
-   double pt  = SymbolInfoDouble(symbol, SYMBOL_POINT);
-   if(digits == 3 || digits == 5) return(pt * 10.0);
-   return(pt);
+   return(BotBridge_PipSize(symbol));
 }
 
 //+------------------------------------------------------------------+
@@ -208,10 +211,16 @@ void LoadExcursionsFromDisk()
       g_excursions[n].maxAdvPrice = StringToDouble(cols[8]);
       g_excursions[n].mfeR        = StringToDouble(cols[9]);
       g_excursions[n].maeR        = StringToDouble(cols[10]);
-      g_excursions[n].mfeUsd      = (ArraySize(cols) > 11) ? StringToDouble(cols[11]) : 0.0;
-      g_excursions[n].maeUsd      = (ArraySize(cols) > 12) ? StringToDouble(cols[12]) : 0.0;
-      g_excursions[n].openTime    = (ArraySize(cols) > 13) ? (datetime)StringToInteger(cols[13]) : 0;
-      g_excursions[n].closedSince = 0;
+      g_excursions[n].mfeUsd             = (ArraySize(cols) > 11) ? StringToDouble(cols[11]) : 0.0;
+      g_excursions[n].maeUsd             = (ArraySize(cols) > 12) ? StringToDouble(cols[12]) : 0.0;
+      g_excursions[n].openTime           = (ArraySize(cols) > 13) ? (datetime)StringToInteger(cols[13]) : 0;
+      g_excursions[n].closedSince        = 0;
+      g_excursions[n].mfeTime            = (ArraySize(cols) > 14) ? (datetime)StringToInteger(cols[14]) : g_excursions[n].openTime;
+      g_excursions[n].maeTime            = (ArraySize(cols) > 15) ? (datetime)StringToInteger(cols[15]) : g_excursions[n].openTime;
+      g_excursions[n].partialCount       = (ArraySize(cols) > 16) ? (int)StringToInteger(cols[16]) : 0;
+      g_excursions[n].partialRealizedPnl = (ArraySize(cols) > 17) ? StringToDouble(cols[17]) : 0.0;
+      g_excursions[n].entrySpreadPips    = (ArraySize(cols) > 18) ? StringToDouble(cols[18]) : 0.0;
+      g_excursions[n].initialVol         = (ArraySize(cols) > 19) ? StringToDouble(cols[19]) : 0.0;
    }
    FileClose(fh);
 }
@@ -224,9 +233,11 @@ void SaveExcursionsToDisk()
    for(int i = 0; i < ArraySize(g_excursions); i++)
    {
       SPosExcursion e = g_excursions[i];
-      FileWriteString(fh, StringFormat("%I64u;%s;%I64u;%d;%.6f;%.6f;%.6f;%.6f;%.6f;%.4f;%.4f;%.2f;%.2f;%I64d\n",
+      FileWriteString(fh, StringFormat("%I64u;%s;%I64u;%d;%.6f;%.6f;%.6f;%.6f;%.6f;%.4f;%.4f;%.2f;%.2f;%I64d;%I64d;%I64d;%d;%.2f;%.2f;%.2f\n",
          e.ticket, e.symbol, e.magic, e.dir, e.openPrice, e.initialSL, e.riskDist,
-         e.maxFavPrice, e.maxAdvPrice, e.mfeR, e.maeR, e.mfeUsd, e.maeUsd, (long)e.openTime));
+         e.maxFavPrice, e.maxAdvPrice, e.mfeR, e.maeR, e.mfeUsd, e.maeUsd, (long)e.openTime,
+         (long)e.mfeTime, (long)e.maeTime, e.partialCount, e.partialRealizedPnl,
+         e.entrySpreadPips, e.initialVol));
    }
    FileClose(fh);
    FileMove(tmp, FILE_COMMON, BRIDGE_MFEMAE_FILE, FILE_COMMON | FILE_REWRITE);
@@ -236,6 +247,7 @@ void UpdateExcursions()
 {
    bool changed = false;
    int total = PositionsTotal();
+   datetime nowSrv = TimeCurrent();
 
    for(int i = 0; i < total; i++)
    {
@@ -248,6 +260,7 @@ void UpdateExcursions()
       double openP = PositionGetDouble(POSITION_PRICE_OPEN);
       double curP  = PositionGetDouble(POSITION_PRICE_CURRENT);
       double sl    = PositionGetDouble(POSITION_SL);
+      double vol   = PositionGetDouble(POSITION_VOLUME);
       double prof  = PositionGetDouble(POSITION_PROFIT);
       datetime ot  = (datetime)PositionGetInteger(POSITION_TIME);
 
@@ -262,7 +275,9 @@ void UpdateExcursions()
          g_excursions[idx].dir         = dir;
          g_excursions[idx].openPrice   = openP;
          g_excursions[idx].initialSL   = sl;
-         double rd = (sl > 0.0) ? MathAbs(openP - sl) : (Bridge_PipSize(sym) * 20.0);
+         double unit = Bridge_PipSize(sym);
+         double fallbackDist = (openP >= 500.0) ? (openP * 0.0025) : (unit * 20.0);
+         double rd = (sl > 0.0) ? MathAbs(openP - sl) : fallbackDist;
          g_excursions[idx].riskDist    = (rd > 0.0) ? rd : 0.001;
          g_excursions[idx].maxFavPrice = curP;
          g_excursions[idx].maxAdvPrice = curP;
@@ -272,6 +287,14 @@ void UpdateExcursions()
          g_excursions[idx].maeUsd      = MathMin(0.0, prof);
          g_excursions[idx].openTime    = ot;
          g_excursions[idx].closedSince = 0;
+         g_excursions[idx].mfeTime     = ot;
+         g_excursions[idx].maeTime     = ot;
+         g_excursions[idx].partialCount       = 0;
+         g_excursions[idx].partialRealizedPnl = 0.0;
+         double ask = SymbolInfoDouble(sym, SYMBOL_ASK);
+         double bid = SymbolInfoDouble(sym, SYMBOL_BID);
+         g_excursions[idx].entrySpreadPips = (unit > 0.0 && ask > 0.0 && bid > 0.0) ? ((ask - bid) / unit) : 0.0;
+         g_excursions[idx].initialVol      = vol;
          changed = true;
       }
       else
@@ -297,19 +320,21 @@ void UpdateExcursions()
       {
          g_excursions[idx].mfeR        = rNowFav;
          g_excursions[idx].maxFavPrice = curP;
+         g_excursions[idx].mfeTime     = nowSrv;
          changed = true;
       }
       if(rNowAdv > g_excursions[idx].maeR)
       {
          g_excursions[idx].maeR        = rNowAdv;
          g_excursions[idx].maxAdvPrice = curP;
+         g_excursions[idx].maeTime     = nowSrv;
          changed = true;
       }
       if(prof > g_excursions[idx].mfeUsd) { g_excursions[idx].mfeUsd = prof; changed = true; }
       if(prof < g_excursions[idx].maeUsd) { g_excursions[idx].maeUsd = prof; changed = true; }
    }
 
-   // Prune stale excursions only after 15s grace so OnTradeTransaction always captures final MFE/MAE
+   // Prune stale excursions after 120s grace so OnTradeTransaction and ExportHistorySnapshot both capture final MFE/MAE
    datetime nowUtc = TimeGMT();
    for(int i = ArraySize(g_excursions) - 1; i >= 0; i--)
    {
@@ -317,7 +342,7 @@ void UpdateExcursions()
       {
          if(g_excursions[i].closedSince == 0)
             g_excursions[i].closedSince = nowUtc;
-         else if((nowUtc - g_excursions[i].closedSince) >= 15)
+         else if((nowUtc - g_excursions[i].closedSince) >= 120)
          {
             int last = ArraySize(g_excursions) - 1;
             if(i != last) g_excursions[i] = g_excursions[last];
@@ -345,8 +370,8 @@ void WriteStateSnapshot()
 
    FileWriteString(fh, "{\n");
    FileWriteString(fh, StringFormat(
-      "  \"ts_utc\": \"%s\", \"ts_epoch\": %I64d, \"ts_server\": \"%s\", \"bridge_version\": \"1.00\",\n",
-      BotBridge_IsoTime(nowUtc), (long)nowUtc, BotBridge_IsoTime(nowSrv)));
+      "  \"ts_utc\": \"%s\", \"ts_epoch\": %I64d, \"ts_server\": \"%s\", \"bridge_version\": \"1.10\",\n",
+      BotBridge_IsoTime(nowUtc), (long)nowUtc, BotBridge_IsoLocal(nowSrv)));
 
    FileWriteString(fh, StringFormat(
       "  \"account\": {\"login\": %I64d, \"broker\": \"%s\", \"server\": \"%s\", \"trade_mode\": \"%s\", "
@@ -502,6 +527,8 @@ struct SClosedTradeRec
    string   symbol;
    string   side;
    double   volume;
+   double   outVolume;
+   double   weightedExitSum;
    double   entryPrice;
    double   exitPrice;
    double   sl;
@@ -514,6 +541,7 @@ struct SClosedTradeRec
    double   fee;
    string   entryComment;
    string   exitReason;
+   int      outDealCount;
    bool     hasIn;
    bool     hasOut;
 };
@@ -573,25 +601,28 @@ void ExportHistorySnapshot(const bool force = false)
       {
          idx = ArraySize(recs);
          ArrayResize(recs, idx + 1);
-         recs[idx].posId        = posId;
-         recs[idx].magic        = (ulong)HistoryDealGetInteger(dealTk, DEAL_MAGIC);
-         recs[idx].symbol       = HistoryDealGetString(dealTk, DEAL_SYMBOL);
-         recs[idx].side         = "";
-         recs[idx].volume       = 0.0;
-         recs[idx].entryPrice   = 0.0;
-         recs[idx].exitPrice    = 0.0;
-         recs[idx].sl           = 0.0;
-         recs[idx].tp           = 0.0;
-         recs[idx].entryTime    = 0;
-         recs[idx].exitTime     = 0;
-         recs[idx].grossProfit  = 0.0;
-         recs[idx].commission   = 0.0;
-         recs[idx].swap         = 0.0;
-         recs[idx].fee          = 0.0;
-         recs[idx].entryComment = "";
-         recs[idx].exitReason   = "";
-         recs[idx].hasIn        = false;
-         recs[idx].hasOut       = false;
+         recs[idx].posId           = posId;
+         recs[idx].magic           = (ulong)HistoryDealGetInteger(dealTk, DEAL_MAGIC);
+         recs[idx].symbol          = HistoryDealGetString(dealTk, DEAL_SYMBOL);
+         recs[idx].side            = "";
+         recs[idx].volume          = 0.0;
+         recs[idx].outVolume       = 0.0;
+         recs[idx].weightedExitSum = 0.0;
+         recs[idx].entryPrice      = 0.0;
+         recs[idx].exitPrice       = 0.0;
+         recs[idx].sl              = 0.0;
+         recs[idx].tp              = 0.0;
+         recs[idx].entryTime       = 0;
+         recs[idx].exitTime        = 0;
+         recs[idx].grossProfit     = 0.0;
+         recs[idx].commission      = 0.0;
+         recs[idx].swap            = 0.0;
+         recs[idx].fee             = 0.0;
+         recs[idx].entryComment    = "";
+         recs[idx].exitReason      = "";
+         recs[idx].outDealCount    = 0;
+         recs[idx].hasIn           = false;
+         recs[idx].hasOut          = false;
       }
 
       double dVol   = HistoryDealGetDouble(dealTk, DEAL_VOLUME);
@@ -624,13 +655,16 @@ void ExportHistorySnapshot(const bool force = false)
       }
       else if(entryType == DEAL_ENTRY_OUT || entryType == DEAL_ENTRY_OUT_BY || entryType == DEAL_ENTRY_INOUT)
       {
-         recs[idx].hasOut      = true;
-         recs[idx].exitPrice   = dPrice;
-         recs[idx].exitTime    = dT;
-         recs[idx].grossProfit += dProf;
+         recs[idx].hasOut           = true;
+         recs[idx].outDealCount++;
+         recs[idx].outVolume       += dVol;
+         recs[idx].weightedExitSum += (dPrice * dVol);
+         recs[idx].exitPrice        = (recs[idx].outVolume > 0.0) ? (recs[idx].weightedExitSum / recs[idx].outVolume) : dPrice;
+         recs[idx].exitTime         = dT;
+         recs[idx].grossProfit     += dProf;
          if(dSL > 0.0 && recs[idx].sl <= 0.0) recs[idx].sl = dSL;
          if(dTP > 0.0 && recs[idx].tp <= 0.0) recs[idx].tp = dTP;
-         recs[idx].exitReason  = DecodeDealReason((ENUM_DEAL_REASON)HistoryDealGetInteger(dealTk, DEAL_REASON));
+         recs[idx].exitReason       = DecodeDealReason((ENUM_DEAL_REASON)HistoryDealGetInteger(dealTk, DEAL_REASON));
       }
    }
 
@@ -643,37 +677,62 @@ void ExportHistorySnapshot(const bool force = false)
    for(int i = 0; i < ArraySize(recs); i++)
    {
       if(!recs[i].hasIn || !recs[i].hasOut) continue;
+      // Do not export partially-closed positions as closed while still open
+      if(PositionSelectByTicket(recs[i].posId)) continue;
+
       int digits   = (int)SymbolInfoInteger(recs[i].symbol, SYMBOL_DIGITS);
       double netP  = recs[i].grossProfit + recs[i].commission + recs[i].swap + recs[i].fee;
       long durSec  = (long)(recs[i].exitTime - recs[i].entryTime);
-      double realR = 0.0;
-      if(recs[i].sl > 0.0 && recs[i].entryPrice > 0.0)
+
+      double initSL   = recs[i].sl;
+      double riskDist = (initSL > 0.0 && recs[i].entryPrice > 0.0) ? MathAbs(recs[i].entryPrice - initSL) : 0.0;
+      bool   hasExc   = false;
+      double mfeR = 0.0, maeR = 0.0, mfeUsd = 0.0, maeUsd = 0.0;
+      int    eIdx = FindExcursionIndex(recs[i].posId);
+      if(eIdx >= 0)
       {
-         double rd = MathAbs(recs[i].entryPrice - recs[i].sl);
-         if(rd > 0.0)
+         hasExc = true;
+         mfeR   = g_excursions[eIdx].mfeR;
+         maeR   = g_excursions[eIdx].maeR;
+         mfeUsd = g_excursions[eIdx].mfeUsd;
+         maeUsd = g_excursions[eIdx].maeUsd;
+         if(g_excursions[eIdx].initialSL > 0.0)
          {
-            double mv = (recs[i].side == "BUY") ? (recs[i].exitPrice - recs[i].entryPrice)
-                                                : (recs[i].entryPrice - recs[i].exitPrice);
-            realR = mv / rd;
+            initSL   = g_excursions[eIdx].initialSL;
+            riskDist = g_excursions[eIdx].riskDist;
          }
       }
 
+      double realR = 0.0;
+      if(riskDist > 0.0 && recs[i].entryPrice > 0.0)
+      {
+         double mv = (recs[i].side == "BUY") ? (recs[i].exitPrice - recs[i].entryPrice)
+                                             : (recs[i].entryPrice - recs[i].exitPrice);
+         realR = mv / riskDist;
+      }
+
+      string excJson = hasExc
+         ? StringFormat(",\"mfe_r\":%.2f,\"mae_r\":%.2f,\"mfe_usd\":%.2f,\"mae_usd\":%.2f", mfeR, maeR, mfeUsd, maeUsd)
+         : "";
+      string exReason = (recs[i].outDealCount > 1 && StringFind(recs[i].exitReason, "PARTIAL") < 0)
+                        ? ("PARTIAL+" + recs[i].exitReason) : recs[i].exitReason;
+
       FileWriteString(fh, StringFormat(
          "%s  {\"position_id\":%I64u,\"magic\":%I64u,\"strategy\":\"%s\",\"symbol\":\"%s\",\"side\":\"%s\","
-         "\"volume\":%.2f,\"entry_price\":%.*f,\"exit_price\":%.*f,\"sl\":%.*f,\"tp\":%.*f,"
+         "\"volume\":%.2f,\"entry_price\":%.*f,\"exit_price\":%.*f,\"sl\":%.*f,\"initial_sl\":%.*f,\"tp\":%.*f,"
          "\"entry_time\":\"%s\",\"exit_time\":\"%s\",\"entry_epoch\":%I64d,\"exit_epoch\":%I64d,"
-         "\"duration_sec\":%I64d,\"gross_profit\":%.2f,\"commission\":%.2f,\"swap\":%.2f,\"net_profit\":%.2f,"
-         "\"realized_r\":%.2f,\"exit_reason\":\"%s\",\"comment\":\"%s\"}",
+         "\"duration_sec\":%I64d,\"gross_profit\":%.2f,\"commission\":%.2f,\"swap\":%.2f,\"fee\":%.2f,\"net_profit\":%.2f,"
+         "\"realized_r\":%.2f,\"partial_exits\":%d,\"exit_reason\":\"%s\",\"comment\":\"%s\"%s}",
          first ? "" : ",\n",
          recs[i].posId, recs[i].magic,
          BotBridge_JsonEscape(BotBridge_StrategyNameByMagic(recs[i].magic)),
          BotBridge_JsonEscape(recs[i].symbol), recs[i].side,
          recs[i].volume,
-         digits, recs[i].entryPrice, digits, recs[i].exitPrice, digits, recs[i].sl, digits, recs[i].tp,
+         digits, recs[i].entryPrice, digits, recs[i].exitPrice, digits, recs[i].sl, digits, initSL, digits, recs[i].tp,
          BotBridge_IsoTime(recs[i].entryTime), BotBridge_IsoTime(recs[i].exitTime),
          (long)recs[i].entryTime, (long)recs[i].exitTime, durSec,
-         recs[i].grossProfit, recs[i].commission, recs[i].swap, netP,
-         realR, recs[i].exitReason, BotBridge_JsonEscape(recs[i].entryComment)));
+         recs[i].grossProfit, recs[i].commission, recs[i].swap, recs[i].fee, netP,
+         realR, MathMax(0, recs[i].outDealCount - 1), exReason, BotBridge_JsonEscape(recs[i].entryComment), excJson));
       first = false;
    }
    FileWriteString(fh, "\n]}\n");
@@ -884,9 +943,11 @@ void ExecuteCommandFile(const string fileName)
 
       if(ok)
       {
+         string mFeat = StringFormat("{\"source\":\"dashboard_manual\",\"order_type\":\"%s\",\"lot_mode\":\"%s\",\"risk_pct\":%.2f,\"sl_pips\":%.2f,\"tp_rr\":%.2f}",
+                                     BotBridge_JsonEscape(orderType), BotBridge_JsonEscape(lotMode), riskPct, slPips, tpRR);
          BotBridge_LogTradeOpen(InpMagicNumber, "Dashboard_Manual", sym, _Period, tk,
                                 (orderType == "MARKET" ? side : orderType),
-                                lots, refP, fillP, slPrice, tpPrice, spPip, 0.0, cmt);
+                                lots, refP, fillP, slPrice, tpPrice, spPip, 0.0, cmt, mFeat, pip);
          WriteCommandAck(cmdId, true, action,
                          StringFormat("%s %.2f %s @ %.*f (%s)", orderType, lots, sym, digits, fillP, g_trade.ResultRetcodeDescription()),
                          tk, fillP, rc);
@@ -894,7 +955,9 @@ void ExecuteCommandFile(const string fileName)
       else
       {
          string errMsg = StringFormat("Order rejected: %s (ret=%u)", g_trade.ResultRetcodeDescription(), rc);
-         BotBridge_LogEvent("TRADE_REJECTED", InpMagicNumber, "Dashboard_Manual", sym, _Period, side, errMsg);
+         BotBridge_LogOrderError(InpMagicNumber, "Dashboard_Manual", sym, _Period, side,
+                                 rc, g_trade.ResultRetcodeDescription(), GetLastError(),
+                                 refP, lots, slPrice, tpPrice, cmt);
          WriteCommandAck(cmdId, false, action, errMsg, tk, fillP, rc);
       }
       UpdateExcursions();
@@ -913,10 +976,13 @@ void ExecuteCommandFile(const string fileName)
          return;
       }
       string sym = PositionGetString(POSITION_SYMBOL);
+      ulong  posMagic = (ulong)PositionGetInteger(POSITION_MAGIC);
+      bool   posBuy   = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY);
       double vol = PositionGetDouble(POSITION_VOLUME);
       g_trade.SetTypeFillingBySymbol(sym);
 
       bool ok = false;
+      double closedVol = vol;
       if(pct > 0.0 && pct < 99.5)
       {
          double step = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
@@ -924,13 +990,32 @@ void ExecuteCommandFile(const string fileName)
          if(step <= 0.0) step = 0.01;
          double closeVol = MathFloor((vol * (pct / 100.0)) / step + 1e-9) * step;
          if(closeVol >= minV && (vol - closeVol) >= minV)
-            ok = g_trade.PositionClosePartial(tk, NormalizeDouble(closeVol, 2), InpMaxSlippagePoints);
+         {
+            closedVol = NormalizeDouble(closeVol, 2);
+            ok = g_trade.PositionClosePartial(tk, closedVol, InpMaxSlippagePoints);
+         }
          else
             ok = g_trade.PositionClose(tk, InpMaxSlippagePoints);
       }
       else
       {
          ok = g_trade.PositionClose(tk, InpMaxSlippagePoints);
+      }
+
+      if(ok)
+      {
+         BotBridge_LogTradeManage("TRADE_CLOSED_MANUAL", posMagic, BotBridge_StrategyNameByMagic(posMagic),
+                                  sym, _Period, tk, posBuy ? "BUY" : "SELL",
+                                  StringFormat("Dashboard close %.0f%% (%.2f lots)", pct, closedVol),
+                                  StringFormat("{\"ticket\":%I64u,\"close_pct\":%.1f,\"closed_vol\":%.2f,\"fill_price\":%.6f}",
+                                               tk, pct, closedVol, g_trade.ResultPrice()));
+      }
+      else
+      {
+         BotBridge_LogOrderError(posMagic, BotBridge_StrategyNameByMagic(posMagic), sym, _Period,
+                                 posBuy ? "BUY" : "SELL", g_trade.ResultRetcode(),
+                                 g_trade.ResultRetcodeDescription(), GetLastError(),
+                                 0.0, closedVol, 0.0, 0.0, "CLOSE_POSITION");
       }
 
       WriteCommandAck(cmdId, ok, action,
@@ -972,14 +1057,24 @@ void ExecuteCommandFile(const string fileName)
          if(StringLen(sTP) > 0) newTP = NormalizeDouble(StringToDouble(sTP), digits);
       }
 
+      double oldSL   = PositionGetDouble(POSITION_SL);
+      ulong  posMg   = (ulong)PositionGetInteger(POSITION_MAGIC);
       bool ok = g_trade.PositionModify(tk, newSL, newTP);
       if(ok)
       {
-         BotBridge_LogEvent(action == "MOVE_BE" ? "TRADE_BE_MANUAL" : "TRADE_MODIFIED",
-                            (ulong)PositionGetInteger(POSITION_MAGIC),
-                            BotBridge_StrategyNameByMagic((ulong)PositionGetInteger(POSITION_MAGIC)),
-                            sym, _Period, isBuy ? "BUY" : "SELL",
-                            StringFormat("Ticket=%I64u SL=%.*f TP=%.*f", tk, digits, newSL, digits, newTP));
+         BotBridge_LogTradeManage(action == "MOVE_BE" ? "TRADE_BE_MANUAL" : "TRADE_MODIFIED",
+                                  posMg, BotBridge_StrategyNameByMagic(posMg),
+                                  sym, _Period, tk, isBuy ? "BUY" : "SELL",
+                                  StringFormat("Ticket=%I64u SL=%.*f->%.*f TP=%.*f", tk, digits, oldSL, digits, newSL, digits, newTP),
+                                  StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"tp\":%.*f,\"source\":\"dashboard_manual\"}",
+                                               tk, digits, oldSL, digits, newSL, digits, newTP));
+      }
+      else
+      {
+         BotBridge_LogOrderError(posMg, BotBridge_StrategyNameByMagic(posMg), sym, _Period,
+                                 isBuy ? "BUY" : "SELL", g_trade.ResultRetcode(),
+                                 g_trade.ResultRetcodeDescription(), GetLastError(),
+                                 openP, PositionGetDouble(POSITION_VOLUME), newSL, newTP, action);
       }
       WriteCommandAck(cmdId, ok, action,
                       ok ? "Position modified" : ("Modify failed: " + g_trade.ResultRetcodeDescription()),
@@ -992,7 +1087,26 @@ void ExecuteCommandFile(const string fileName)
    if(action == "CANCEL_ORDER")
    {
       ulong tk = (ulong)StringToInteger(GetKV(keys, vals, "ticket", "0"));
+      string ordSym = _Symbol;
+      ulong  ordMagic = InpMagicNumber;
+      if(OrderSelect(tk))
+      {
+         ordSym   = OrderGetString(ORDER_SYMBOL);
+         ordMagic = (ulong)OrderGetInteger(ORDER_MAGIC);
+      }
       bool ok  = g_trade.OrderDelete(tk);
+      if(ok)
+      {
+         BotBridge_LogTradeManage("PENDING_CANCELED", ordMagic, BotBridge_StrategyNameByMagic(ordMagic),
+                                  ordSym, _Period, tk, "NONE", "Canceled from Dashboard",
+                                  StringFormat("{\"ticket\":%I64u,\"source\":\"dashboard_manual\"}", tk));
+      }
+      else
+      {
+         BotBridge_LogOrderError(ordMagic, BotBridge_StrategyNameByMagic(ordMagic), ordSym, _Period, "NONE",
+                                 g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                                 0.0, 0.0, 0.0, 0.0, "CANCEL_ORDER");
+      }
       WriteCommandAck(cmdId, ok, action,
                       ok ? ("Canceled order #" + IntegerToString((long)tk))
                          : ("Cancel failed: " + g_trade.ResultRetcodeDescription()),
@@ -1065,7 +1179,7 @@ void PollCommands()
 }
 
 //+------------------------------------------------------------------+
-//| OnTradeTransaction: Log rich TRADE_CLOSED with MFE/MAE in R      |
+//| OnTradeTransaction: Log DEAL_FILLED & rich TRADE_CLOSED MFE/MAE  |
 //+------------------------------------------------------------------+
 void OnTradeTransaction(const MqlTradeTransaction &trans,
                         const MqlTradeRequest &request,
@@ -1075,51 +1189,137 @@ void OnTradeTransaction(const MqlTradeTransaction &trans,
    if(trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0) return;
 
    if(!HistoryDealSelect(trans.deal)) return;
-   ENUM_DEAL_ENTRY entryType = (ENUM_DEAL_ENTRY)HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
-   if(entryType != DEAL_ENTRY_OUT && entryType != DEAL_ENTRY_OUT_BY) return;
+   ENUM_DEAL_TYPE  dtype     = (ENUM_DEAL_TYPE)HistoryDealGetInteger(trans.deal, DEAL_TYPE);
+   if(dtype != DEAL_TYPE_BUY && dtype != DEAL_TYPE_SELL) return;
 
+   ENUM_DEAL_ENTRY entryType = (ENUM_DEAL_ENTRY)HistoryDealGetInteger(trans.deal, DEAL_ENTRY);
    ulong  posId  = (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID);
+   ulong  ordTk  = (ulong)HistoryDealGetInteger(trans.deal, DEAL_ORDER);
    ulong  magic  = (ulong)HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
    string sym    = HistoryDealGetString(trans.deal, DEAL_SYMBOL);
-   double exitP  = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
+   double price  = HistoryDealGetDouble(trans.deal, DEAL_PRICE);
    double vol    = HistoryDealGetDouble(trans.deal, DEAL_VOLUME);
-   double gross  = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);
    double comm   = HistoryDealGetDouble(trans.deal, DEAL_COMMISSION);
-   double swap   = HistoryDealGetDouble(trans.deal, DEAL_SWAP);
-   double netP   = gross + comm + swap;
+   string cmt    = HistoryDealGetString(trans.deal, DEAL_COMMENT);
    string reason = DecodeDealReason((ENUM_DEAL_REASON)HistoryDealGetInteger(trans.deal, DEAL_REASON));
+   int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double unit   = Bridge_PipSize(sym);
+   double ask    = SymbolInfoDouble(sym, SYMBOL_ASK);
+   double bid    = SymbolInfoDouble(sym, SYMBOL_BID);
+   double spNow  = (unit > 0.0 && ask > 0.0 && bid > 0.0) ? ((ask - bid) / unit) : 0.0;
 
-   double mfeR = 0.0, maeR = 0.0, realizedR = 0.0;
-   long   durSec = 0;
-   string side   = (HistoryDealGetInteger(trans.deal, DEAL_TYPE) == DEAL_TYPE_SELL) ? "BUY" : "SELL";
+   //--- A. Authoritative Entry Fill (captures Market fills AND Pending Limit/Stop fills with real slippage!)
+   if(entryType == DEAL_ENTRY_IN)
+   {
+      bool   isBuy  = (dtype == DEAL_TYPE_BUY);
+      string sideIn = isBuy ? "BUY" : "SELL";
+      double slNow = 0.0, tpNow = 0.0, ordPrice = 0.0;
+      if(PositionSelectByTicket(posId))
+      {
+         slNow = PositionGetDouble(POSITION_SL);
+         tpNow = PositionGetDouble(POSITION_TP);
+      }
+      if(ordTk > 0 && HistoryOrderSelect(ordTk))
+      {
+         ordPrice = HistoryOrderGetDouble(ordTk, ORDER_PRICE_OPEN);
+         if(slNow <= 0.0) slNow = HistoryOrderGetDouble(ordTk, ORDER_SL);
+         if(tpNow <= 0.0) tpNow = HistoryOrderGetDouble(ordTk, ORDER_TP);
+      }
+      double pt        = SymbolInfoDouble(sym, SYMBOL_POINT);
+      double slipPrice = (ordPrice > 0.0) ? (isBuy ? (price - ordPrice) : (ordPrice - price)) : 0.0;
+      double slipPts   = (pt > 0.0) ? (slipPrice / pt) : 0.0;
+      double slipPips  = (unit > 0.0) ? (slipPrice / unit) : 0.0;
+
+      string extraIn = StringFormat(
+         "{\"position_id\":%I64u,\"deal\":%I64u,\"order\":%I64u,\"volume\":%.2f,"
+         "\"order_price\":%.*f,\"fill_price\":%.*f,\"sl\":%.*f,\"tp\":%.*f,"
+         "\"slippage_price\":%.*f,\"slippage_points\":%.1f,\"slippage_pips\":%.2f,"
+         "\"commission\":%.2f,\"bid\":%.*f,\"ask\":%.*f,\"spread_pips\":%.2f,"
+         "\"deal_reason\":\"%s\",\"comment\":\"%s\"}",
+         posId, trans.deal, ordTk, vol,
+         digits, ordPrice, digits, price, digits, slNow, digits, tpNow,
+         digits, slipPrice, slipPts, slipPips,
+         comm, digits, bid, digits, ask, spNow, reason, BotBridge_JsonEscape(cmt));
+
+      BotBridge_LogEventEx("TRADE", "DEAL_FILLED", magic, BotBridge_StrategyNameByMagic(magic),
+                           sym, _Period, sideIn,
+                           StringFormat("Filled %.2f %s @ %.*f (Pos #%I64u | slip=%.2fp | %s)", vol, sym, digits, price, posId, slipPips, reason),
+                           posId, extraIn);
+      UpdateExcursions();
+      WriteStateSnapshot();
+      return;
+   }
+
+   //--- B. Partial or Final Position Exit
+   if(entryType != DEAL_ENTRY_OUT && entryType != DEAL_ENTRY_OUT_BY && entryType != DEAL_ENTRY_INOUT)
+      return;
+
+   double gross  = HistoryDealGetDouble(trans.deal, DEAL_PROFIT);
+   double swap   = HistoryDealGetDouble(trans.deal, DEAL_SWAP);
+   double fee    = HistoryDealGetDouble(trans.deal, DEAL_FEE);
+   double netP   = gross + comm + swap + fee;
+   bool   isPartial = PositionSelectByTicket(posId);
+
+   double mfeR = 0.0, maeR = 0.0, mfeUsd = 0.0, maeUsd = 0.0, realizedR = 0.0;
+   double openP = 0.0, initSL = 0.0, maxFavP = 0.0, maxAdvP = 0.0, entrySp = 0.0;
+   long   durSec = 0, tMfeSec = 0, tMaeSec = 0;
+   int    partialCnt = 0;
+   string side   = (dtype == DEAL_TYPE_SELL) ? "BUY" : "SELL";
 
    int eIdx = FindExcursionIndex(posId);
    if(eIdx >= 0)
    {
-      mfeR   = g_excursions[eIdx].mfeR;
-      maeR   = g_excursions[eIdx].maeR;
-      side   = (g_excursions[eIdx].dir > 0) ? "BUY" : "SELL";
-      durSec = (long)(TimeCurrent() - g_excursions[eIdx].openTime);
+      openP    = g_excursions[eIdx].openPrice;
+      initSL   = g_excursions[eIdx].initialSL;
+      mfeR     = g_excursions[eIdx].mfeR;
+      maeR     = g_excursions[eIdx].maeR;
+      mfeUsd   = g_excursions[eIdx].mfeUsd;
+      maeUsd   = g_excursions[eIdx].maeUsd;
+      maxFavP  = g_excursions[eIdx].maxFavPrice;
+      maxAdvP  = g_excursions[eIdx].maxAdvPrice;
+      entrySp  = g_excursions[eIdx].entrySpreadPips;
+      side     = (g_excursions[eIdx].dir > 0) ? "BUY" : "SELL";
+      durSec   = (long)(TimeCurrent() - g_excursions[eIdx].openTime);
+      tMfeSec  = (g_excursions[eIdx].mfeTime >= g_excursions[eIdx].openTime)
+                 ? (long)(g_excursions[eIdx].mfeTime - g_excursions[eIdx].openTime) : 0;
+      tMaeSec  = (g_excursions[eIdx].maeTime >= g_excursions[eIdx].openTime)
+                 ? (long)(g_excursions[eIdx].maeTime - g_excursions[eIdx].openTime) : 0;
+      if(isPartial)
+      {
+         g_excursions[eIdx].partialCount++;
+         g_excursions[eIdx].partialRealizedPnl += netP;
+      }
+      partialCnt = g_excursions[eIdx].partialCount;
       if(g_excursions[eIdx].riskDist > 0.0)
       {
-         double mv = (g_excursions[eIdx].dir > 0) ? (exitP - g_excursions[eIdx].openPrice)
-                                                  : (g_excursions[eIdx].openPrice - exitP);
+         double mv = (g_excursions[eIdx].dir > 0) ? (price - openP) : (openP - price);
          realizedR = mv / g_excursions[eIdx].riskDist;
       }
    }
 
-   int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-   string extra = StringFormat(
-      "{\"position_id\":%I64u,\"deal\":%I64u,\"volume\":%.2f,\"exit_price\":%.*f,"
-      "\"gross_profit\":%.2f,\"commission\":%.2f,\"swap\":%.2f,\"net_profit\":%.2f,"
-      "\"realized_r\":%.2f,\"mfe_r\":%.2f,\"mae_r\":%.2f,\"duration_sec\":%I64d,\"close_reason\":\"%s\"}",
-      posId, trans.deal, vol, digits, exitP,
-      gross, comm, swap, netP, realizedR, mfeR, maeR, durSec, reason);
+   double givebackR  = MathMax(0.0, mfeR - realizedR);
+   double capturePct = (mfeR > 0.05) ? ((realizedR / mfeR) * 100.0) : 0.0;
 
-   BotBridge_LogEvent("TRADE_CLOSED", magic, BotBridge_StrategyNameByMagic(magic),
-                      sym, _Period, side,
-                      StringFormat("%s Net=%.2f (%.2fR | MFE=%.2fR MAE=%.2fR)", reason, netP, realizedR, mfeR, maeR),
-                      extra);
+   string extra = StringFormat(
+      "{\"position_id\":%I64u,\"deal\":%I64u,\"volume\":%.2f,\"open_price\":%.*f,\"exit_price\":%.*f,"
+      "\"initial_sl\":%.*f,\"gross_profit\":%.2f,\"commission\":%.2f,\"swap\":%.2f,\"fee\":%.2f,\"net_profit\":%.2f,"
+      "\"realized_r\":%.2f,\"mfe_r\":%.2f,\"mae_r\":%.2f,\"mfe_usd\":%.2f,\"mae_usd\":%.2f,"
+      "\"max_fav_price\":%.*f,\"max_adv_price\":%.*f,\"giveback_r\":%.2f,\"capture_pct\":%.1f,"
+      "\"time_to_mfe_sec\":%I64d,\"time_to_mae_sec\":%I64d,\"duration_sec\":%I64d,"
+      "\"entry_spread_pips\":%.2f,\"spread_at_exit\":%.2f,\"is_partial\":%s,\"partial_count\":%d,\"close_reason\":\"%s\"}",
+      posId, trans.deal, vol, digits, openP, digits, price,
+      digits, initSL, gross, comm, swap, fee, netP,
+      realizedR, mfeR, maeR, mfeUsd, maeUsd,
+      digits, maxFavP, digits, maxAdvP, givebackR, capturePct,
+      tMfeSec, tMaeSec, durSec,
+      entrySp, spNow, isPartial ? "true" : "false", partialCnt, reason);
+
+   BotBridge_LogEventEx("TRADE", isPartial ? "TRADE_PARTIAL_CLOSED" : "TRADE_CLOSED",
+                        magic, BotBridge_StrategyNameByMagic(magic),
+                        sym, _Period, side,
+                        StringFormat("%s%s Net=%.2f (%.2fR | MFE=+%.2fR MAE=-%.2fR | Giveback=%.2fR)",
+                                     isPartial ? "PARTIAL " : "", reason, netP, realizedR, mfeR, maeR, givebackR),
+                        posId, extra);
 
    ExportHistorySnapshot(true);
    WriteStateSnapshot();
@@ -1133,7 +1333,7 @@ void DrawHUD()
    if(!InpShowChartHUD || MQLInfoInteger(MQL_OPTIMIZATION)) return;
    bool gPaused = (GlobalVariableCheck(BRIDGE_GV_PAUSE_ALL) && GlobalVariableGet(BRIDGE_GV_PAUSE_ALL) > 0.5);
    string hud = StringFormat(
-      "=== DASHBOARD BRIDGE EA v1.00 ===\n"
+      "=== DASHBOARD BRIDGE EA v1.10 ===\n"
       "Account : %I64d (%s) | Equity: %.2f\n"
       "Global  : %s | OpenPos: %d | Pending: %d\n"
       "Cmds    : %d processed | Last: %s\n"
@@ -1180,11 +1380,13 @@ int OnInit()
 
    EventSetMillisecondTimer(MathMax(100, InpTimerMs));
 
-   BotBridge_LogEvent("BRIDGE_STARTED", InpMagicNumber, "Dashboard_Bridge_EA", _Symbol, _Period, "NONE",
-                      StringFormat("Bridge online | Account=%I64d | Watchlist=%d symbols",
-                                   AccountInfoInteger(ACCOUNT_LOGIN), ArraySize(g_watchSymbols)));
+   BotBridge_LogLifecycle("BRIDGE_STARTED", InpMagicNumber, "Dashboard_Bridge_EA", _Symbol, _Period,
+                          StringFormat("Bridge v1.10 online | Account=%I64d | Watchlist=%d symbols",
+                                       AccountInfoInteger(ACCOUNT_LOGIN), ArraySize(g_watchSymbols)),
+                          StringFormat("{\"version\":\"1.10\",\"timer_ms\":%d,\"state_sec\":%d,\"history_days\":%d,\"watchlist_count\":%d}",
+                                       InpTimerMs, InpStateIntervalSec, InpHistoryDays, ArraySize(g_watchSymbols)));
    DrawHUD();
-   PrintFormat("[BRIDGE OK] Dashboard_Bridge_EA v1.00 online (Poll=%dms, Watchlist=%d).",
+   PrintFormat("[BRIDGE OK] Dashboard_Bridge_EA v1.10 online (Poll=%dms, Watchlist=%d).",
                InpTimerMs, ArraySize(g_watchSymbols));
    return(INIT_SUCCEEDED);
 }
@@ -1195,8 +1397,9 @@ void OnDeinit(const int reason)
    SaveExcursionsToDisk();
    if(!MQLInfoInteger(MQL_OPTIMIZATION)) Comment("");
    if(BotBridge_IsLiveRuntime())
-      BotBridge_LogEvent("BRIDGE_STOPPED", InpMagicNumber, "Dashboard_Bridge_EA", _Symbol, _Period, "NONE",
-                         StringFormat("Bridge stopped. Reason=%d", reason));
+      BotBridge_LogLifecycle("BRIDGE_STOPPED", InpMagicNumber, "Dashboard_Bridge_EA", _Symbol, _Period,
+                             StringFormat("Bridge stopped: %s", BotBridge_DeinitReasonText(reason)),
+                             StringFormat("{\"reason_code\":%d,\"cmds_processed\":%d}", reason, g_cmdsProcessed));
 }
 
 void OnTick()

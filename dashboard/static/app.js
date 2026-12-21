@@ -341,14 +341,19 @@
       $("kpiMfeMae").textContent = k.avg_mfe_r !== null ? `+${k.avg_mfe_r}R / -${k.avg_mae_r}R` : "Collecting...";
       $("kpiSlip").textContent = k.avg_slippage_pips !== null ? `Avg Slip: ${k.avg_slippage_pips}p` : `Avg Hold: ${k.avg_hold_min}m`;
 
-      // Populate strategy dropdown on Analytics tab once
+      // Populate strategy dropdowns on Analytics & Logs tabs once
       const anSel = $("anStrategyFilter");
-      if (anSel.options.length <= 1 && data.strategies) {
-        data.strategies.forEach((st) => {
-          const opt = document.createElement("option");
-          opt.value = String(st.magic);
-          opt.textContent = `${st.label} (${st.magic})`;
-          anSel.appendChild(opt);
+      const logSel = $("logMagicFilter");
+      if (data.strategies) {
+        [anSel, logSel].forEach((sel) => {
+          if (sel && sel.options.length <= 1) {
+            data.strategies.forEach((st) => {
+              const opt = document.createElement("option");
+              opt.value = String(st.magic);
+              opt.textContent = `${st.label} (${st.magic})`;
+              sel.appendChild(opt);
+            });
+          }
         });
       }
 
@@ -583,8 +588,33 @@
       const magic = $("anStrategyFilter").value;
       const qs = new URLSearchParams({ days });
       if (magic) qs.set("magic", magic);
+
+      // Keep export links synced with active filters
+      if ($("anExportCsvBtn")) $("anExportCsvBtn").href = `/api/trades/export.csv?${qs.toString()}`;
+      if ($("anExportJsonlBtn")) $("anExportJsonlBtn").href = `/api/dataset/export.jsonl?${qs.toString()}`;
+      if ($("anExportLogsBtn")) $("anExportLogsBtn").href = `/api/logs/export.json?${qs.toString()}`;
+
       const data = await api(`/api/analytics?${qs.toString()}`);
       state.analytics = data.analytics;
+
+      const k = data.analytics.kpis || {};
+      const m = data.analytics.management_stats || {};
+      if ($("anCaptureVal")) {
+        $("anCaptureVal").textContent = m.avg_capture_pct !== null && m.avg_capture_pct !== undefined
+          ? `${m.avg_capture_pct}%` : "Collecting...";
+        $("anGivebackVal").textContent = m.avg_giveback_r !== null && m.avg_giveback_r !== undefined
+          ? `Avg Giveback: ${m.avg_giveback_r}R`
+          : "Giveback: --";
+        $("anTimingVal").textContent = k.avg_hold_min ? `${k.avg_hold_min}m` : "--";
+        $("anSpreadVal").textContent = k.avg_spread_pips !== null && k.avg_spread_pips !== undefined
+          ? `Avg Spread: ${k.avg_spread_pips} · Slip: ${k.avg_slippage_pips ?? "--"}`
+          : `Avg Slip: ${k.avg_slippage_pips ?? "--"}`;
+        $("anMgmtCounts").textContent = `BE ${m.be_moves || 0} · Trail ${m.trail_moves || 0} · PT ${m.partial_tps || 0}`;
+        $("anExitCounts").textContent = `Signal Exits: ${m.signal_exits || 0} · EOD: ${m.eod_flattens || 0}`;
+        $("anErrorCounts").textContent = `Halts ${m.risk_halts || 0} · Errors ${m.order_errors || 0}`;
+        $("anErrorCounts").className = `kpi-val mono ${(m.order_errors || 0) > 0 ? "neg" : ""}`;
+        $("anCancelCounts").textContent = `Pending Canceled: ${m.pending_canceled || 0}`;
+      }
 
       const ins = $("insightsList");
       ins.innerHTML = (data.analytics.insights || []).map((i) => `
@@ -606,6 +636,40 @@
         </tr>
       `).join("") : `<tr><td colspan="5" class="muted">No closed trades in range</td></tr>`;
 
+      const eb = $("exitReasonBody");
+      if (eb) {
+        const exits = (data.analytics.by_exit_reason || []).map((r) => ({
+          label: `Exit: ${r.reason}`, trades: r.trades, wr: r.win_rate, avgR: r.avg_r, pnl: r.net_pnl,
+        }));
+        const dirs = (data.analytics.by_direction || []).map((r) => ({
+          label: `Side: ${r.side}`, trades: r.trades, wr: r.win_rate, avgR: r.trades ? (r.total_r / r.trades).toFixed(2) : "0.00", pnl: r.net_pnl,
+        }));
+        const rows = [...exits, ...dirs];
+        eb.innerHTML = rows.length ? rows.map((r) => `
+          <tr>
+            <td class="mono"><strong>${esc(r.label)}</strong></td>
+            <td class="num mono">${r.trades}</td>
+            <td class="num mono">${r.wr}%</td>
+            <td class="num mono ${pnlClass(r.avgR)}">${Number(r.avgR) >= 0 ? "+" : ""}${r.avgR}R</td>
+            <td class="num mono ${pnlClass(r.pnl)}"><strong>${fmtMoney(r.pnl, true)}</strong></td>
+          </tr>
+        `).join("") : `<tr><td colspan="5" class="muted">No closed trades in range</td></tr>`;
+      }
+
+      const fb = $("featureAttrBody");
+      if (fb) {
+        const feats = data.analytics.by_feature || [];
+        fb.innerHTML = feats.length ? feats.map((r) => `
+          <tr>
+            <td class="mono"><strong>${esc(r.tag)}</strong></td>
+            <td class="num mono">${r.trades}</td>
+            <td class="num mono">${r.win_rate}%</td>
+            <td class="num mono ${pnlClass(r.avg_r)}">${r.avg_r >= 0 ? "+" : ""}${r.avg_r}R</td>
+            <td class="num mono ${pnlClass(r.net_pnl)}"><strong>${fmtMoney(r.net_pnl, true)}</strong></td>
+          </tr>
+        `).join("") : `<tr><td colspan="5" class="muted">Populates as EAs open trades with v2 feature telemetry</td></tr>`;
+      }
+
       drawSkipChart(data.analytics.skip_reasons || [], data.analytics.funnel_counts || {});
       drawMfeMaeChart(data.analytics.mfe_mae_points || []);
       drawHourChart(data.analytics.by_hour || []);
@@ -616,31 +680,110 @@
   $("anStrategyFilter").addEventListener("change", loadAnalytics);
   $("anDaysFilter").addEventListener("change", loadAnalytics);
 
-  // --- LOGS & AUDIT ---
+  // --- LOGS, MT5 NATIVE LOGS & AUDIT ---
+  function renderDataChips(dataObj) {
+    if (!dataObj || typeof dataObj !== "object") return "";
+    const keys = Object.keys(dataObj);
+    if (!keys.length) return "";
+    const flat = [];
+    for (const k of keys) {
+      const v = dataObj[k];
+      if (v === null || v === undefined || v === "") continue;
+      if (typeof v === "object") continue;
+      flat.push(`<span class="data-chip">${esc(k)}: <b>${esc(v)}</b></span>`);
+      if (flat.length >= 7) break;
+    }
+    const rawJson = JSON.stringify(dataObj, null, 2);
+    return `
+      ${flat.length ? `<div class="data-chips">${flat.join("")}</div>` : ""}
+      <details class="json-details"><summary>JSON (${keys.length} fields)</summary><pre>${esc(rawJson)}</pre></details>
+    `;
+  }
+
+  async function loadMt5Logs() {
+    try {
+      const source = $("mt5LogSource").value;
+      const filename = $("mt5LogFile").value;
+      const search = $("mt5LogSearch").value.trim();
+      const qs = new URLSearchParams({ source, lines: "200" });
+      if (filename) qs.set("filename", filename);
+      if (search) qs.set("search", search);
+      const res = await api(`/api/logs/mt5?${qs.toString()}`);
+
+      const fSel = $("mt5LogFile");
+      const files = res.files || [];
+      fSel.innerHTML = files.length
+        ? files.map((f) => `<option value="${esc(f.name)}" ${f.name === res.selected ? "selected" : ""}>${esc(f.name)} (${f.size_kb} KB)</option>`).join("")
+        : `<option value="">No .log files found</option>`;
+
+      const out = $("mt5LogOutput");
+      if (!res.dir_exists) {
+        out.textContent = `MT5 ${source} logs directory not mounted or MT5 has not written logs yet.`;
+      } else if (!(res.lines || []).length) {
+        out.textContent = `No matching log lines in ${res.selected || "selected file"}.`;
+      } else {
+        out.textContent = (res.lines || []).join("\n");
+      }
+    } catch (err) {
+      if (err.message !== "Session expired") $("mt5LogOutput").textContent = `Error: ${err.message}`;
+    }
+  }
+
   async function loadLogs() {
     try {
-      const qs = new URLSearchParams({ limit: "200" });
+      const qs = new URLSearchParams({ limit: "250" });
+      if ($("logMagicFilter") && $("logMagicFilter").value) qs.set("magic", $("logMagicFilter").value);
+      if ($("logLevelFilter") && $("logLevelFilter").value) qs.set("level", $("logLevelFilter").value);
       if ($("logEventFilter").value) qs.set("event", $("logEventFilter").value);
+      if ($("logDaysFilter") && $("logDaysFilter").value) qs.set("days", $("logDaysFilter").value);
       if ($("logSearchInput").value.trim()) qs.set("search", $("logSearchInput").value.trim());
-      const [lRes, aRes] = await Promise.all([api(`/api/logs?${qs.toString()}`), api("/api/audit?limit=100")]);
+
+      if ($("logsExportJsonBtn")) $("logsExportJsonBtn").href = `/api/logs/export.json?${qs.toString()}`;
+
+      const [lRes, aRes, hRes] = await Promise.all([
+        api(`/api/logs?${qs.toString()}`),
+        api("/api/audit?limit=100"),
+        api("/api/telemetry/health"),
+      ]);
+
+      const hs = $("telemetryHealthStrip");
+      if (hs && hRes) {
+        const dbC = (hRes.db && hRes.db.counts) || {};
+        hs.innerHTML = `
+          <span>Bridge: <strong>${hRes.bridge_online ? "ONLINE" : "OFFLINE"}</strong> (v${esc(hRes.bridge_version)})</span>
+          <span>EA Heartbeats: <strong>${hRes.heartbeats_online}/${hRes.heartbeats_total}</strong></span>
+          <span>Events DB: <strong>${dbC.activity_logs ?? 0}</strong></span>
+          <span>Trades DB: <strong>${dbC.trades ?? 0}</strong></span>
+          <span>JSONL Files: <strong>${hRes.event_files_count}</strong> (${hRes.event_files_size_kb} KB)</span>
+          <span>Parse Errors: <strong class="${hRes.event_parse_errors > 0 ? "neg" : "pos"}">${hRes.event_parse_errors}</strong></span>
+          <span>SQLite: <strong>${hRes.db ? hRes.db.db_size_kb : 0} KB</strong></span>
+        `;
+      }
 
       const lb = $("activityLogBody");
       const logs = lRes.logs || [];
       lb.innerHTML = logs.length ? logs.map((l) => {
-        const bCls = l.event.includes("ERROR") || l.event.includes("REJECT") ? "badge-real"
-          : l.event.includes("SKIP") || l.event.includes("PAUSE") ? "badge-warn"
-          : l.event.includes("TRADE") ? "badge-ok" : "badge-demo";
+        const lvl = l.severity || l.level || "INFO";
+        const lvlCls = (lvl === "ERROR" || lvl === "RISK") ? "badge-real" : lvl === "WARN" ? "badge-warn"
+          : (lvl === "TRADE" || lvl === "MANAGE") ? "badge-ok" : lvl === "SIGNAL" ? "badge-demo" : "badge-muted";
+        const bCls = l.event.includes("ERROR") || l.event.includes("REJECT") || l.event.includes("CIRCUIT") ? "badge-real"
+          : l.event.includes("SKIP") || l.event.includes("PAUSE") || l.event.includes("CANCEL") || l.event.includes("FLATTEN") ? "badge-warn"
+          : l.event.includes("TRADE") || l.event.includes("ORDER_FILLED") ? "badge-ok" : "badge-demo";
         return `
           <tr>
             <td>${esc((l.ts_utc || "").slice(5, 19).replace("T", " "))}</td>
+            <td><span class="badge ${lvlCls}">${esc(lvl)}</span></td>
             <td><span class="badge ${bCls}">${esc(l.event)}</span></td>
             <td>${esc(l.ea)}</td>
             <td><strong>${esc(l.symbol)}</strong></td>
             <td>${esc(l.direction)}</td>
-            <td style="white-space:normal;min-width:240px">${esc(l.reason)}</td>
+            <td style="white-space:normal;min-width:280px">
+              <div>${esc(l.reason)}</div>
+              ${renderDataChips(l.data)}
+            </td>
           </tr>
         `;
-      }).join("") : `<tr><td colspan="6" class="muted">No structured events logged yet (live events appear once EAs are attached).</td></tr>`;
+      }).join("") : `<tr><td colspan="7" class="muted">No structured events match the selected filters.</td></tr>`;
 
       const ab = $("auditLogBody");
       const aud = aRes.audit || [];
@@ -654,13 +797,22 @@
           <td style="white-space:normal;min-width:220px">${esc(a.detail)}</td>
         </tr>
       `).join("") : `<tr><td colspan="6" class="muted">No audit entries</td></tr>`;
+
+      loadMt5Logs();
     } catch (err) {
       if (err.message !== "Session expired") showToast(err.message, "err");
     }
   }
   $("refreshLogsBtn").addEventListener("click", loadLogs);
   $("logEventFilter").addEventListener("change", loadLogs);
+  if ($("logMagicFilter")) $("logMagicFilter").addEventListener("change", loadLogs);
+  if ($("logLevelFilter")) $("logLevelFilter").addEventListener("change", loadLogs);
+  if ($("logDaysFilter")) $("logDaysFilter").addEventListener("change", loadLogs);
   $("logSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") loadLogs(); });
+  if ($("mt5LogSource")) $("mt5LogSource").addEventListener("change", () => { $("mt5LogFile").value = ""; loadMt5Logs(); });
+  if ($("mt5LogFile")) $("mt5LogFile").addEventListener("change", loadMt5Logs);
+  if ($("refreshMt5LogsBtn")) $("refreshMt5LogsBtn").addEventListener("click", loadMt5Logs);
+  if ($("mt5LogSearch")) $("mt5LogSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") loadMt5Logs(); });
 
   // --- ZERO-DEPENDENCY HiDPI CANVAS CHARTS ---
   function prepCanvas(canvasId) {

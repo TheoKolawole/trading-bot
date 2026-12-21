@@ -206,6 +206,17 @@ int OnInit()
    BotBridge_SyncControlFromDisk(false);
    BotBridge_Heartbeat(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
                        "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
+   BotBridge_LogLifecycle("EA_STARTED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                          StringFormat("%s | Ch=%d/%d | Exec=%s | MaxUnits=%d | Risk=%.2f%%",
+                                       InpTradeComment, g_entryPeriod, g_exitPeriod, EnumToString(InpExecMode),
+                                       InpMaxUnits, InpRiskPercent),
+                          StringFormat("{\"comment\":\"%s\",\"system_mode\":\"%s\",\"entry_period\":%d,\"exit_period\":%d,"
+                                       "\"exec_mode\":\"%s\",\"max_units\":%d,\"stop_atr_mult\":%.2f,\"pyramid_step_atr\":%.2f,"
+                                       "\"sys1_winner_skip\":%s,\"risk_pct\":%.2f,\"max_daily_loss_pct\":%.2f}",
+                                       BotBridge_JsonEscape(InpTradeComment), EnumToString(InpSystemMode),
+                                       g_entryPeriod, g_exitPeriod, EnumToString(InpExecMode), InpMaxUnits,
+                                       InpStopATRMult, InpPyramidStepATR, BotBridge_JsonBool(InpUseSys1WinnerSkip),
+                                       InpRiskPercent, InpMaxDailyLossPct));
 
    return(INIT_SUCCEEDED);
 }
@@ -221,6 +232,9 @@ void OnDeinit(const int reason)
       ObjectsDeleteAll(0, "Turtle_Ch_");
       Comment("");
    }
+   BotBridge_LogLifecycle("EA_STOPPED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                          StringFormat("%s stopped (reason=%d)", InpTradeComment, reason),
+                          StringFormat("{\"deinit_reason\":%d}", reason));
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
 }
 
@@ -371,7 +385,11 @@ void OnNewBar()
 
    // Minimum candle body filter
    if(InpMinBreakoutBodyATR > 0.0 && MathAbs(close1 - open1) < g_lastN * InpMinBreakoutBodyATR)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                  "BREAKOUT_BODY_WEAK", StringFormat("%s body=%.2fx N < %.2f", (signal > 0 ? "BUY" : "SELL"), MathAbs(close1 - open1) / g_lastN, InpMinBreakoutBodyATR));
       return;
+   }
 
    // System 1 Winner-Skip check (overridden if bar [1] also breaks 55-bar Failsafe channel!)
    double fsHigh = GetHighestHigh(2, InpFailsafePeriod);
@@ -384,9 +402,13 @@ void OnNewBar()
 
    // Regime, ADX, and Volatility Expansion filters
    if(!CheckRegimeAndVolatilityFilters(signal, close1, atrBuf))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                  "REGIME_OR_VOLATILITY_FILTER", (signal > 0 ? "BUY" : "SELL"));
       return;
+   }
 
-   SubmitUnitOrder(signal, g_lastN, "Unit1_CloseBreak");
+   SubmitUnitOrder(signal, g_lastN, isFailsafe ? "Unit1_FailsafeClose" : "Unit1_CloseBreak");
 }
 
 //+------------------------------------------------------------------+
@@ -526,13 +548,23 @@ void SynchronizeUnitStops(const int dir, const double targetSL)
       if(dir > 0)
       {
          if(normSL > curSL + _Point && (bid - normSL) >= minStop && (curSL == 0.0 || MathAbs(bid - curSL) > freeze))
-            g_trade.PositionModify(ticket, normSL, curTP);
+         {
+            if(g_trade.PositionModify(ticket, normSL, curTP))
+               BotBridge_LogTradeManage("PYRAMID_STOPS_SYNCED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                        ticket, "BUY", StringFormat("Synced SL %.*f -> %.*f", digits, curSL, digits, normSL),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f}", ticket, digits, curSL, digits, normSL));
+         }
       }
       else
       {
          if((curSL == 0.0 || normSL < curSL - _Point) && (normSL - ask) >= minStop &&
             (curSL == 0.0 || MathAbs(curSL - ask) > freeze))
-            g_trade.PositionModify(ticket, normSL, curTP);
+         {
+            if(g_trade.PositionModify(ticket, normSL, curTP))
+               BotBridge_LogTradeManage("PYRAMID_STOPS_SYNCED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                        ticket, "SELL", StringFormat("Synced SL %.*f -> %.*f", digits, curSL, digits, normSL),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f}", ticket, digits, curSL, digits, normSL));
+         }
       }
    }
 }
@@ -569,13 +601,25 @@ void TrailStopsToExitChannel(const int dir)
       if(dir > 0)
       {
          if(normSL > curSL + _Point && (bid - normSL) >= minStop && (curSL == 0.0 || MathAbs(bid - curSL) > freeze))
-            g_trade.PositionModify(ticket, normSL, curTP);
+         {
+            if(g_trade.PositionModify(ticket, normSL, curTP))
+               BotBridge_LogTradeManage("TRADE_TRAIL_MOVED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                        ticket, "BUY", StringFormat("Donchian exit SL %.*f -> %.*f", digits, curSL, digits, normSL),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"exit_period\":%d}",
+                                                     ticket, digits, curSL, digits, normSL, g_exitPeriod));
+         }
       }
       else
       {
          if((curSL == 0.0 || normSL < curSL - _Point) && (normSL - ask) >= minStop &&
             (curSL == 0.0 || MathAbs(curSL - ask) > freeze))
-            g_trade.PositionModify(ticket, normSL, curTP);
+         {
+            if(g_trade.PositionModify(ticket, normSL, curTP))
+               BotBridge_LogTradeManage("TRADE_TRAIL_MOVED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                        ticket, "SELL", StringFormat("Donchian exit SL %.*f -> %.*f", digits, curSL, digits, normSL),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"exit_period\":%d}",
+                                                     ticket, digits, curSL, digits, normSL, g_exitPeriod));
+         }
       }
    }
 }
@@ -610,6 +654,9 @@ bool ShouldSkipSys1WinnerSignal(const bool isFailsafeBreakout)
 
    g_skippedWinnerDealTs = lastOutTime;
    PrintFormat("[SYS1 SKIP] Skipping 1st 20-bar breakout after profitable trade (+%.2f). 55-bar failsafe remains active.", lastNetPnL);
+   BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                               "SYS1_WINNER_SKIP", StringFormat("Prior win +%.2f", lastNetPnL),
+                               StringFormat("{\"prior_net_pnl\":%.2f}", lastNetPnL));
    return(true);
 }
 
@@ -734,6 +781,9 @@ bool CanOpenInitialUnit()
    if(IsDailyLossLimitHit(dailyPnLPct))
    {
       g_dailyHalted = true;
+      BotBridge_LogRiskGuard(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                             "DAILY_LOSS_CAP", StringFormat("%.2f%% <= -%.2f%%", dailyPnLPct, InpMaxDailyLossPct),
+                             StringFormat("{\"daily_pnl_pct\":%.2f,\"limit_pct\":%.2f}", dailyPnLPct, InpMaxDailyLossPct));
       return(false);
    }
    g_dailyHalted = false;
@@ -761,14 +811,25 @@ bool SubmitUnitOrderWithOutSL(const int signal, const double nVal, const string 
    // Spread & Spread-to-SL guard
    double spreadPips = GetCurrentSpreadPips();
    if(InpMaxSpreadPips > 0.0 && spreadPips > InpMaxSpreadPips)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                  "SPREAD_TOO_WIDE", StringFormat("%.2fp > %.2fp (%s)", spreadPips, InpMaxSpreadPips, unitTag));
       return(false);
+   }
    double slPips = (g_pipSize > 0.0) ? (slDist / g_pipSize) : 0.0;
    if(InpMaxSpreadToSLPct > 0.0 && slPips > 0.0 && ((spreadPips / slPips) * 100.0 > InpMaxSpreadToSLPct))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                  "SPREAD_SL_RATIO", StringFormat("%.1f%% > %.1f%% (%s)", (spreadPips / slPips) * 100.0, InpMaxSpreadToSLPct, unitTag));
       return(false);
+   }
 
    double lots = CalculateLotSize(slDist);
    if(lots <= 0.0)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period, "LOT_SIZE_ZERO", unitTag);
       return(false);
+   }
 
    int    digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    double ask    = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
@@ -782,7 +843,11 @@ bool SubmitUnitOrderWithOutSL(const int signal, const double nVal, const string 
    if(!OrderCalcMargin(orderType, _Symbol, lots, entryPrice, marginReq))
       return(false);
    if(marginReq > AccountInfoDouble(ACCOUNT_MARGIN_FREE) * 0.85)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                  "MARGIN_INSUFFICIENT", StringFormat("need=%.2f free=%.2f (%s)", marginReq, AccountInfoDouble(ACCOUNT_MARGIN_FREE), unitTag));
       return(false);
+   }
 
    outSLPrice     = (signal > 0) ? NormalizeDouble(entryPrice - slDist, digits)
                                  : NormalizeDouble(entryPrice + slDist, digits);
@@ -800,20 +865,27 @@ bool SubmitUnitOrderWithOutSL(const int signal, const double nVal, const string 
    {
       ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
       double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
+      bool isPyr = (StringFind(unitTag, "Pyramid") >= 0);
       PrintFormat("[TURTLE OK] %s %.2f %s @ %.5f | SL=%.5f | TP=%.5f | N=%.5f (%s)",
                   (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, outSLPrice, tpPrice, nVal, unitTag);
+      string featJson = StringFormat(
+         "{\"strategy_family\":\"DonchianTurtle\",\"system_mode\":\"%s\",\"exec_mode\":\"%s\","
+         "\"unit_tag\":\"%s\",\"is_pyramid\":%s,\"entry_period\":%d,\"exit_period\":%d,\"n_atr_pips\":%.2f}",
+         EnumToString(InpSystemMode), EnumToString(InpExecMode), BotBridge_JsonEscape(unitTag),
+         BotBridge_JsonBool(isPyr), g_entryPeriod, g_exitPeriod, (g_pipSize > 0.0 ? nVal / g_pipSize : 0.0));
       BotBridge_LogTradeOpen(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period, tk,
                              (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, outSLPrice, tpPrice,
-                             GetCurrentSpreadPips(), nVal, comment);
+                             GetCurrentSpreadPips(), nVal, comment, featJson, g_pipSize);
       return(true);
    }
 
    PrintFormat("[TURTLE FAIL] %s %.2f %s | Retcode=%u (%s)",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
-   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
-                      (signal > 0 ? "BUY" : "SELL"),
-                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
+   BotBridge_LogOrderError(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                           (signal > 0 ? "BUY" : "SELL"),
+                           g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                           entryPrice, lots, outSLPrice, tpPrice, unitTag);
    return(false);
 }
 
@@ -908,8 +980,17 @@ void CloseAllUnits(const string reason)
       if(ticket == 0) continue;
       if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
       if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      string dirStr = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      double prof = PositionGetDouble(POSITION_PROFIT);
       if(g_trade.PositionClose(ticket))
+      {
          PrintFormat("[TURTLE EXIT] Ticket=%I64u closed (%s).", ticket, reason);
+         BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                                  ticket, dirStr, reason,
+                                  StringFormat("{\"ticket\":%I64u,\"volume\":%.2f,\"floating_pnl\":%.2f,\"reason\":\"%s\"}",
+                                               ticket, vol, prof, BotBridge_JsonEscape(reason)));
+      }
    }
 }
 

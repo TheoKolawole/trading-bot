@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                                    BotBridge.mqh |
 //|   Shared MT5 <-> Dashboard Control, Heartbeat & Learning Logger  |
-//|   Zero DLLs | Atomic FILE_COMMON I/O | Zero-Overhead in Tester   |
+//|   v2.00 | Zero DLLs | Atomic FILE_COMMON I/O | 0 Tester Overhead |
 //+------------------------------------------------------------------+
 #ifndef __BOT_BRIDGE_MQH__
 #define __BOT_BRIDGE_MQH__
@@ -45,6 +45,27 @@ string BotBridge_JsonEscape(const string raw)
 }
 
 //+------------------------------------------------------------------+
+//| Helper: Format bool as JSON literal ("true" / "false")           |
+//+------------------------------------------------------------------+
+string BotBridge_JsonBool(const bool v)
+{
+   return(v ? "true" : "false");
+}
+
+//+------------------------------------------------------------------+
+//| Helper: Ensure an extra JSON fragment is a valid JSON object     |
+//+------------------------------------------------------------------+
+string BotBridge_SanitizeJsonObj(const string raw)
+{
+   string ex = raw;
+   StringTrimLeft(ex);
+   StringTrimRight(ex);
+   if(StringLen(ex) < 2 || StringSubstr(ex, 0, 1) != "{" || StringSubstr(ex, StringLen(ex) - 1, 1) != "}")
+      return("{}");
+   return(ex);
+}
+
+//+------------------------------------------------------------------+
 //| Helper: Clean filename token (alphanumeric + underscore only)    |
 //+------------------------------------------------------------------+
 string BotBridge_CleanToken(const string raw)
@@ -62,13 +83,24 @@ string BotBridge_CleanToken(const string raw)
 }
 
 //+------------------------------------------------------------------+
-//| Helper: Format datetime as ISO-8601 UTC/Server string            |
+//| Helper: Format datetime as ISO-8601 UTC string (with Z)          |
 //+------------------------------------------------------------------+
 string BotBridge_IsoTime(const datetime t)
 {
    MqlDateTime dt;
    TimeToStruct(t, dt);
    return(StringFormat("%04d-%02d-%02dT%02d:%02d:%02dZ",
+                       dt.year, dt.mon, dt.day, dt.hour, dt.min, dt.sec));
+}
+
+//+------------------------------------------------------------------+
+//| Helper: Format broker server datetime as ISO-8601 local (no Z)   |
+//+------------------------------------------------------------------+
+string BotBridge_IsoLocal(const datetime t)
+{
+   MqlDateTime dt;
+   TimeToStruct(t, dt);
+   return(StringFormat("%04d-%02d-%02dT%02d:%02d:%02d",
                        dt.year, dt.mon, dt.day, dt.hour, dt.min, dt.sec));
 }
 
@@ -80,6 +112,70 @@ string BotBridge_DateTag(const datetime t)
    MqlDateTime dt;
    TimeToStruct(t, dt);
    return(StringFormat("%04d%02d%02d", dt.year, dt.mon, dt.day));
+}
+
+//+------------------------------------------------------------------+
+//| Helper: Smart Pip / Handle unit size for FX, Gold & Indices      |
+//+------------------------------------------------------------------+
+double BotBridge_PipSize(const string symbol)
+{
+   int    digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double pt     = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   if(digits == 3 || digits == 5) return(pt * 10.0);
+   string up = symbol;
+   StringToUpper(up);
+   if(digits <= 2 && (StringFind(up, "USTEC") >= 0 || StringFind(up, "NAS") >= 0 ||
+                      StringFind(up, "US500") >= 0 || StringFind(up, "SPX") >= 0 ||
+                      StringFind(up, "US30")  >= 0 || StringFind(up, "XAU") >= 0 ||
+                      StringFind(up, "GOLD")  >= 0 || StringFind(up, "DAX") >= 0 ||
+                      StringFind(up, "GER")   >= 0))
+      return(1.0);
+   return((pt > 0.0) ? pt : 0.0001);
+}
+
+//+------------------------------------------------------------------+
+//| Helper: Human-readable MT5 OnDeinit reason code                  |
+//+------------------------------------------------------------------+
+string BotBridge_DeinitReasonText(const int reason)
+{
+   switch(reason)
+   {
+      case REASON_PROGRAM:     return("PROGRAM (0)");
+      case REASON_REMOVE:      return("REMOVE (1)");
+      case REASON_RECOMPILE:   return("RECOMPILE (2)");
+      case REASON_CHARTCHANGE: return("CHARTCHANGE (3)");
+      case REASON_CHARTCLOSE:  return("CHARTCLOSE (4)");
+      case REASON_PARAMETERS:  return("PARAMETERS (5)");
+      case REASON_ACCOUNT:     return("ACCOUNT (6)");
+      case REASON_TEMPLATE:    return("TEMPLATE (7)");
+      case REASON_INITFAILED:  return("INITFAILED (8)");
+      case REASON_CLOSE:       return("TERMINAL_CLOSE (9)");
+      default:                 return(StringFormat("UNKNOWN (%d)", reason));
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Helper: Infer structured severity from canonical event type      |
+//+------------------------------------------------------------------+
+string BotBridge_InferSeverity(const string eventType)
+{
+   if(StringFind(eventType, "ERROR") >= 0 || StringFind(eventType, "REJECT") >= 0 || StringFind(eventType, "FAIL") >= 0)
+      return("ERROR");
+   if(StringFind(eventType, "RISK") >= 0 || StringFind(eventType, "FLATTEN") >= 0 || StringFind(eventType, "BLOCK") >= 0)
+      return("RISK");
+   if(StringFind(eventType, "TRADE_OPEN") >= 0 || StringFind(eventType, "TRADE_CLOSE") >= 0 ||
+      StringFind(eventType, "DEAL_FILLED") >= 0 || StringFind(eventType, "ORDER_FILLED") >= 0 ||
+      StringFind(eventType, "PARTIAL") >= 0)
+      return("TRADE");
+   if(StringFind(eventType, "BE_") >= 0 || StringFind(eventType, "TRAIL") >= 0 ||
+      StringFind(eventType, "MODIF") >= 0 || StringFind(eventType, "EXIT") >= 0 ||
+      StringFind(eventType, "PENDING_") >= 0 || StringFind(eventType, "PYRAMID") >= 0)
+      return("MANAGE");
+   if(StringFind(eventType, "SETUP_") >= 0 || StringFind(eventType, "BOX_") >= 0 || StringFind(eventType, "SIGNAL") >= 0)
+      return("SIGNAL");
+   if(StringFind(eventType, "PAUSE") >= 0 || StringFind(eventType, "WARN") >= 0)
+      return("WARN");
+   return("INFO");
 }
 
 //+------------------------------------------------------------------+
@@ -178,8 +274,70 @@ string BotBridge_StrategyNameByMagic(const ulong magic)
 }
 
 //+------------------------------------------------------------------+
-//| Append one structured JSONL event for dashboard & ML learning    |
+//| Append one structured JSONL event (with retry & rich metadata)   |
 //| Non-blocking, daily-rotated in Common\Files\trading_bridge\events|
+//+------------------------------------------------------------------+
+void BotBridge_LogEventEx(const string severity,
+                          const string eventType,
+                          const ulong magic,
+                          const string eaName,
+                          const string symbol,
+                          const ENUM_TIMEFRAMES tf,
+                          const string direction,
+                          const string reason,
+                          const ulong ticket = 0,
+                          const string extraJson = "{}")
+{
+   if(!BotBridge_IsLiveRuntime()) return;
+
+   datetime nowUtc = TimeGMT();
+   datetime nowSrv = TimeCurrent();
+   string path = BRIDGE_EVENTS_DIR + "\\events_" + BotBridge_DateTag(nowUtc) + ".jsonl";
+
+   int fh = INVALID_HANDLE;
+   for(int attempt = 0; attempt < 5; attempt++)
+   {
+      fh = FileOpen(path, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
+      if(fh != INVALID_HANDLE) break;
+      if(attempt == 0)
+      {
+         FolderCreate(BRIDGE_ROOT_DIR, FILE_COMMON);
+         FolderCreate(BRIDGE_EVENTS_DIR, FILE_COMMON);
+      }
+      Sleep(5);
+   }
+   if(fh == INVALID_HANDLE) return;
+
+   FileSeek(fh, 0, SEEK_END);
+
+   string sev = (StringLen(severity) > 0) ? severity : BotBridge_InferSeverity(eventType);
+   string ex  = BotBridge_SanitizeJsonObj(extraJson);
+
+   string line = StringFormat(
+      "{\"ts_utc\":\"%s\",\"ts_server\":\"%s\",\"severity\":\"%s\",\"event\":\"%s\",\"magic\":%I64u,"
+      "\"ea\":\"%s\",\"symbol\":\"%s\",\"tf\":\"%s\",\"direction\":\"%s\",\"ticket\":%I64u,"
+      "\"account\":%I64d,\"reason\":\"%s\",\"data\":%s}\n",
+      BotBridge_IsoTime(nowUtc),
+      BotBridge_IsoLocal(nowSrv),
+      BotBridge_JsonEscape(sev),
+      BotBridge_JsonEscape(eventType),
+      magic,
+      BotBridge_JsonEscape(eaName),
+      BotBridge_JsonEscape(symbol),
+      EnumToString(tf),
+      BotBridge_JsonEscape(direction),
+      ticket,
+      AccountInfoInteger(ACCOUNT_LOGIN),
+      BotBridge_JsonEscape(reason),
+      ex
+   );
+
+   FileWriteString(fh, line);
+   FileClose(fh);
+}
+
+//+------------------------------------------------------------------+
+//| Backward-compatible wrapper around BotBridge_LogEventEx          |
 //+------------------------------------------------------------------+
 void BotBridge_LogEvent(const string eventType,
                         const ulong magic,
@@ -190,44 +348,12 @@ void BotBridge_LogEvent(const string eventType,
                         const string reason,
                         const string extraJson = "{}")
 {
-   if(!BotBridge_IsLiveRuntime()) return;
-
-   datetime nowUtc = TimeGMT();
-   datetime nowSrv = TimeCurrent();
-   string path = BRIDGE_EVENTS_DIR + "\\events_" + BotBridge_DateTag(nowUtc) + ".jsonl";
-
-   int fh = FileOpen(path, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
-   if(fh == INVALID_HANDLE) return;
-
-   FileSeek(fh, 0, SEEK_END);
-
-   string ex = extraJson;
-   StringTrimLeft(ex);
-   StringTrimRight(ex);
-   if(StringLen(ex) < 2 || StringSubstr(ex, 0, 1) != "{")
-      ex = "{}";
-
-   string line = StringFormat(
-      "{\"ts_utc\":\"%s\",\"ts_server\":\"%s\",\"event\":\"%s\",\"magic\":%I64u,\"ea\":\"%s\","
-      "\"symbol\":\"%s\",\"tf\":\"%s\",\"direction\":\"%s\",\"reason\":\"%s\",\"data\":%s}\n",
-      BotBridge_IsoTime(nowUtc),
-      BotBridge_IsoTime(nowSrv),
-      BotBridge_JsonEscape(eventType),
-      magic,
-      BotBridge_JsonEscape(eaName),
-      BotBridge_JsonEscape(symbol),
-      EnumToString(tf),
-      BotBridge_JsonEscape(direction),
-      BotBridge_JsonEscape(reason),
-      ex
-   );
-
-   FileWriteString(fh, line);
-   FileClose(fh);
+   BotBridge_LogEventEx(BotBridge_InferSeverity(eventType), eventType, magic, eaName,
+                        symbol, tf, direction, reason, 0, extraJson);
 }
 
 //+------------------------------------------------------------------+
-//| Throttled skip/block logger (avoids repeating same reason/bar)   |
+//| Multi-key throttled skip logger (at most once per reason per bar)|
 //+------------------------------------------------------------------+
 void BotBridge_LogSkipOncePerBar(const ulong magic,
                                  const string eaName,
@@ -240,23 +366,84 @@ void BotBridge_LogSkipOncePerBar(const ulong magic,
    if(!BotBridge_IsLiveRuntime()) return;
 
    static datetime s_lastBar = 0;
-   static string   s_lastKey = "";
+   static string   s_seenKeys[16];
+   static int      s_seenCount = 0;
+
    datetime curBar = iTime(symbol, tf, 0);
+   if(curBar != s_lastBar)
+   {
+      s_lastBar   = curBar;
+      s_seenCount = 0;
+   }
+
    string key = IntegerToString((long)magic) + "|" + symbol + "|" + reasonCode;
+   for(int i = 0; i < s_seenCount; i++)
+   {
+      if(s_seenKeys[i] == key)
+         return;
+   }
+   if(s_seenCount < 16)
+      s_seenKeys[s_seenCount++] = key;
 
-   if(curBar == s_lastBar && key == s_lastKey)
-      return;
+   string sev = "SIGNAL";
+   if(reasonCode == "DAILY_LOSS_CAP" || reasonCode == "DAILY_PROFIT_LOCK" ||
+      reasonCode == "CONSEC_LOSS_PAUSE" || reasonCode == "NEWS_BLACKOUT" ||
+      reasonCode == "MARGIN_INSUFFICIENT" || reasonCode == "ALGO_DISABLED")
+      sev = "RISK";
 
-   s_lastBar = curBar;
-   s_lastKey = key;
-
-   BotBridge_LogEvent("SETUP_SKIPPED", magic, eaName, symbol, tf, "NONE",
-                      reasonCode + (StringLen(detail) > 0 ? (": " + detail) : ""),
-                      extraJson);
+   BotBridge_LogEventEx(sev, "SETUP_SKIPPED", magic, eaName, symbol, tf, "NONE",
+                        reasonCode + (StringLen(detail) > 0 ? (": " + detail) : ""),
+                        0, extraJson);
 }
 
 //+------------------------------------------------------------------+
-//| Log trade entry with exact requested vs filled slippage metrics  |
+//| Log risk / circuit-breaker state (deduplicated once per bar)     |
+//+------------------------------------------------------------------+
+void BotBridge_LogRiskGuard(const ulong magic,
+                            const string eaName,
+                            const string symbol,
+                            const ENUM_TIMEFRAMES tf,
+                            const string guardCode,
+                            const string detail,
+                            const string extraJson = "{}")
+{
+   if(!BotBridge_IsLiveRuntime()) return;
+
+   static datetime s_riskBar = 0;
+   static string   s_riskKeys[8];
+   static int      s_riskCount = 0;
+
+   datetime curBar = iTime(symbol, tf, 0);
+   if(curBar != s_riskBar)
+   {
+      s_riskBar   = curBar;
+      s_riskCount = 0;
+   }
+
+   string key = IntegerToString((long)magic) + "|" + symbol + "|" + guardCode;
+   for(int i = 0; i < s_riskCount; i++)
+   {
+      if(s_riskKeys[i] == key) return;
+   }
+   if(s_riskCount < 8)
+      s_riskKeys[s_riskCount++] = key;
+
+   string ex = StringFormat(
+      "{\"guard\":\"%s\",\"balance\":%.2f,\"equity\":%.2f,\"floating_pnl\":%.2f,\"meta\":%s}",
+      BotBridge_JsonEscape(guardCode),
+      AccountInfoDouble(ACCOUNT_BALANCE),
+      AccountInfoDouble(ACCOUNT_EQUITY),
+      AccountInfoDouble(ACCOUNT_PROFIT),
+      BotBridge_SanitizeJsonObj(extraJson)
+   );
+
+   BotBridge_LogEventEx("RISK", "RISK_CIRCUIT_BREAKER", magic, eaName, symbol, tf, "NONE",
+                        guardCode + (StringLen(detail) > 0 ? (": " + detail) : ""),
+                        0, ex);
+}
+
+//+------------------------------------------------------------------+
+//| Log trade entry with slippage, risk sizing & feature snapshot    |
 //+------------------------------------------------------------------+
 void BotBridge_LogTradeOpen(const ulong magic,
                             const string eaName,
@@ -271,37 +458,138 @@ void BotBridge_LogTradeOpen(const ulong magic,
                             const double tp,
                             const double spreadPips,
                             const double atr,
-                            const string contextLabel)
+                            const string contextLabel,
+                            const string featuresJson = "{}",
+                            const double unitSizeOverride = 0.0)
 {
    if(!BotBridge_IsLiveRuntime()) return;
 
-   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
-   double pt  = SymbolInfoDouble(symbol, SYMBOL_POINT);
-   double pip = (digits == 3 || digits == 5) ? pt * 10.0 : pt;
-   double slipPips = 0.0;
-   if(reqPrice > 0.0 && fillPrice > 0.0 && pip > 0.0)
+   int    digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double pt     = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   double unit   = (unitSizeOverride > 0.0) ? unitSizeOverride : BotBridge_PipSize(symbol);
+   bool   isBuy  = (direction == "BUY" || direction == "BUY_LIMIT" || direction == "BUY_STOP");
+
+   double slipPrice  = 0.0;
+   double slipPoints = 0.0;
+   double slipPips   = 0.0;
+   if(reqPrice > 0.0 && fillPrice > 0.0)
    {
       // Positive slippage = worse fill than requested
-      double rawDiff = (direction == "BUY" || direction == "BUY_LIMIT" || direction == "BUY_STOP")
-                       ? (fillPrice - reqPrice)
-                       : (reqPrice - fillPrice);
-      slipPips = rawDiff / pip;
+      slipPrice  = isBuy ? (fillPrice - reqPrice) : (reqPrice - fillPrice);
+      slipPoints = (pt > 0.0) ? (slipPrice / pt) : 0.0;
+      slipPips   = (unit > 0.0) ? (slipPrice / unit) : 0.0;
    }
 
-   double slDist = (sl > 0.0 && fillPrice > 0.0) ? MathAbs(fillPrice - sl) : 0.0;
-   double tpDist = (tp > 0.0 && fillPrice > 0.0) ? MathAbs(tp - fillPrice) : 0.0;
+   double slDist    = (sl > 0.0 && fillPrice > 0.0) ? MathAbs(fillPrice - sl) : 0.0;
+   double tpDist    = (tp > 0.0 && fillPrice > 0.0) ? MathAbs(tp - fillPrice) : 0.0;
    double plannedRR = (slDist > 0.0 && tpDist > 0.0) ? (tpDist / slDist) : 0.0;
 
+   double equity    = AccountInfoDouble(ACCOUNT_EQUITY);
+   double balance   = AccountInfoDouble(ACCOUNT_BALANCE);
+   double freeMgn   = AccountInfoDouble(ACCOUNT_MARGIN_FREE);
+   double tickSize  = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_SIZE);
+   double tickVal   = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
+   if(tickVal <= 0.0) tickVal = SymbolInfoDouble(symbol, SYMBOL_TRADE_TICK_VALUE);
+
+   double riskMoneyEst = (slDist > 0.0 && tickSize > 0.0 && tickVal > 0.0)
+                         ? ((slDist / tickSize) * tickVal * lots) : 0.0;
+   double riskPctEst   = (equity > 0.0 && riskMoneyEst > 0.0) ? ((riskMoneyEst / equity) * 100.0) : 0.0;
+
+   bool isPending = (StringFind(direction, "LIMIT") >= 0 || StringFind(direction, "STOP") >= 0);
+
    string extra = StringFormat(
-      "{\"ticket\":%I64u,\"lots\":%.2f,\"req_price\":%.*f,\"fill_price\":%.*f,\"sl\":%.*f,\"tp\":%.*f,"
-      "\"slippage_pips\":%.2f,\"spread_pips\":%.2f,\"atr\":%.*f,\"planned_rr\":%.2f,\"context\":\"%s\"}",
-      ticket, lots,
+      "{\"ticket\":%I64u,\"order_kind\":\"%s\",\"lots\":%.2f,\"req_price\":%.*f,\"fill_price\":%.*f,"
+      "\"sl\":%.*f,\"tp\":%.*f,\"sl_dist\":%.*f,\"tp_dist\":%.*f,\"sl_units\":%.2f,\"tp_units\":%.2f,"
+      "\"slippage_price\":%.*f,\"slippage_points\":%.1f,\"slippage_pips\":%.2f,"
+      "\"spread_pips\":%.2f,\"atr\":%.*f,\"planned_rr\":%.2f,"
+      "\"risk_money_est\":%.2f,\"risk_pct_est\":%.2f,\"equity\":%.2f,\"balance\":%.2f,\"free_margin\":%.2f,"
+      "\"context\":\"%s\",\"features\":%s}",
+      ticket, (isPending ? "PENDING" : "MARKET"), lots,
       digits, reqPrice, digits, fillPrice, digits, sl, digits, tp,
-      slipPips, spreadPips, digits, atr, plannedRR,
-      BotBridge_JsonEscape(contextLabel)
+      digits, slDist, digits, tpDist,
+      (unit > 0.0 ? slDist / unit : 0.0), (unit > 0.0 ? tpDist / unit : 0.0),
+      digits, slipPrice, slipPoints, slipPips,
+      spreadPips, digits, atr, plannedRR,
+      riskMoneyEst, riskPctEst, equity, balance, freeMgn,
+      BotBridge_JsonEscape(contextLabel),
+      BotBridge_SanitizeJsonObj(featuresJson)
    );
 
-   BotBridge_LogEvent("TRADE_OPENED", magic, eaName, symbol, tf, direction, contextLabel, extra);
+   BotBridge_LogEventEx("TRADE", "TRADE_OPENED", magic, eaName, symbol, tf, direction, contextLabel, ticket, extra);
+}
+
+//+------------------------------------------------------------------+
+//| Log active trade management (BE, Trail, Partial TP, EA Exit)     |
+//+------------------------------------------------------------------+
+void BotBridge_LogTradeManage(const string eventType,
+                              const ulong magic,
+                              const string eaName,
+                              const string symbol,
+                              const ENUM_TIMEFRAMES tf,
+                              const ulong ticket,
+                              const string direction,
+                              const string detail,
+                              const string extraJson = "{}")
+{
+   if(!BotBridge_IsLiveRuntime()) return;
+   BotBridge_LogEventEx("MANAGE", eventType, magic, eaName, symbol, tf, direction, detail, ticket,
+                        BotBridge_SanitizeJsonObj(extraJson));
+}
+
+//+------------------------------------------------------------------+
+//| Log broker order rejection / execution failure with full context |
+//+------------------------------------------------------------------+
+void BotBridge_LogOrderError(const ulong magic,
+                             const string eaName,
+                             const string symbol,
+                             const ENUM_TIMEFRAMES tf,
+                             const string direction,
+                             const uint retcode,
+                             const string retDesc,
+                             const int lastErr,
+                             const double reqPrice,
+                             const double lots,
+                             const double sl,
+                             const double tp,
+                             const string detail = "")
+{
+   if(!BotBridge_IsLiveRuntime()) return;
+
+   int    digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   double bid    = SymbolInfoDouble(symbol, SYMBOL_BID);
+   double ask    = SymbolInfoDouble(symbol, SYMBOL_ASK);
+   double pt     = SymbolInfoDouble(symbol, SYMBOL_POINT);
+   double spPts  = (pt > 0.0) ? ((ask - bid) / pt) : 0.0;
+
+   string reason = StringFormat("Ret=%u %s (err=%d)%s",
+                                retcode, retDesc, lastErr,
+                                (StringLen(detail) > 0 ? (" | " + detail) : ""));
+
+   string extra = StringFormat(
+      "{\"retcode\":%u,\"retcode_desc\":\"%s\",\"last_error\":%d,\"lots\":%.2f,"
+      "\"req_price\":%.*f,\"sl\":%.*f,\"tp\":%.*f,\"bid\":%.*f,\"ask\":%.*f,"
+      "\"spread_pts\":%.1f,\"equity\":%.2f,\"free_margin\":%.2f}",
+      retcode, BotBridge_JsonEscape(retDesc), lastErr, lots,
+      digits, reqPrice, digits, sl, digits, tp, digits, bid, digits, ask,
+      spPts, AccountInfoDouble(ACCOUNT_EQUITY), AccountInfoDouble(ACCOUNT_MARGIN_FREE)
+   );
+
+   BotBridge_LogEventEx("ERROR", "ORDER_ERROR", magic, eaName, symbol, tf, direction, reason, 0, extra);
+}
+
+//+------------------------------------------------------------------+
+//| Log EA Lifecycle (EA_STARTED with config, EA_STOPPED with reason)|
+//+------------------------------------------------------------------+
+void BotBridge_LogLifecycle(const string eventType,
+                            const ulong magic,
+                            const string eaName,
+                            const string symbol,
+                            const ENUM_TIMEFRAMES tf,
+                            const string detail,
+                            const string configJson = "{}")
+{
+   if(!BotBridge_IsLiveRuntime()) return;
+   BotBridge_LogEventEx("INFO", eventType, magic, eaName, symbol, tf, "NONE", detail, 0, configJson);
 }
 
 //+------------------------------------------------------------------+
@@ -335,7 +623,13 @@ void BotBridge_Heartbeat(const ulong magic,
    string dstPath  = baseName + ".json";
 
    int fh = FileOpen(tmpPath, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
-   if(fh == INVALID_HANDLE) return;
+   if(fh == INVALID_HANDLE)
+   {
+      FolderCreate(BRIDGE_ROOT_DIR, FILE_COMMON);
+      FolderCreate(BRIDGE_HEARTBEATS_DIR, FILE_COMMON);
+      fh = FileOpen(tmpPath, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+      if(fh == INVALID_HANDLE) return;
+   }
 
    int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
    bool paused = BotBridge_IsPaused(magic);
@@ -343,7 +637,7 @@ void BotBridge_Heartbeat(const ulong magic,
    string json = StringFormat(
       "{\"ts_utc\":\"%s\",\"ts_epoch\":%I64d,\"magic\":%I64u,\"ea\":\"%s\",\"symbol\":\"%s\","
       "\"tf\":\"%s\",\"status\":\"%s\",\"paused\":%s,\"detail\":\"%s\","
-      "\"spread_pips\":%.2f,\"atr\":%.*f,\"account\":%I64d}\n",
+      "\"spread_pips\":%.2f,\"atr\":%.*f,\"account\":%I64d,\"balance\":%.2f,\"equity\":%.2f}\n",
       BotBridge_IsoTime(nowUtc),
       (long)nowUtc,
       magic,
@@ -355,7 +649,9 @@ void BotBridge_Heartbeat(const ulong magic,
       BotBridge_JsonEscape(detail),
       spreadPips,
       digits, atr,
-      AccountInfoInteger(ACCOUNT_LOGIN)
+      AccountInfoInteger(ACCOUNT_LOGIN),
+      AccountInfoDouble(ACCOUNT_BALANCE),
+      AccountInfoDouble(ACCOUNT_EQUITY)
    );
 
    FileWriteString(fh, json);

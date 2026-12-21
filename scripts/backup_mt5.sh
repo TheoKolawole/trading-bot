@@ -22,7 +22,7 @@ if ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
     exit 1
 fi
 
-echo "==> Backing up MT5 profiles, config, presets, and logs to ${OUT_FILE}..."
+echo "==> Backing up MT5 profiles, config, presets, logs, and structured bridge telemetry to ${OUT_FILE}..."
 
 docker exec "${CONTAINER_NAME}" bash -euo pipefail -c '
     WINEPREFIX="${WINEPREFIX:-/config/.wine}"
@@ -33,19 +33,27 @@ docker exec "${CONTAINER_NAME}" bash -euo pipefail -c '
         exit 1
     fi
     MT5_DIR="$(dirname "${MT5_EXE}")"
-    cd "${MT5_DIR}"
-    tar -czf - \
-        --ignore-failed-read \
-        Config \
-        config \
-        Profiles \
-        profiles \
-        MQL5/Experts \
-        MQL5/Presets \
-        MQL5/Profiles/Tester \
-        MQL5/Logs \
-        MQL5/logs \
-        logs 2>/dev/null || true
+    BRIDGE_PARENT="${WINEPREFIX}/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files"
+
+    TAR_ARGS=(
+        -czf -
+        --ignore-failed-read
+        -C "${MT5_DIR}"
+        Config
+        config
+        Profiles
+        profiles
+        MQL5/Experts
+        MQL5/Presets
+        MQL5/Profiles/Tester
+        MQL5/Logs
+        MQL5/logs
+        logs
+    )
+    if [ -d "${BRIDGE_PARENT}/trading_bridge" ]; then
+        TAR_ARGS+=(-C "${BRIDGE_PARENT}" trading_bridge)
+    fi
+    tar "${TAR_ARGS[@]}" 2>/dev/null || true
 ' > "${OUT_FILE}"
 
 echo "==> Backup saved: ${OUT_FILE} ($(du -h "${OUT_FILE}" | cut -f1))"

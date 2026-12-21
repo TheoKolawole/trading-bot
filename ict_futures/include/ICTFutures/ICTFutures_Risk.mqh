@@ -7,6 +7,7 @@
 #define __ICT_FUTURES_RISK_MQH__
 
 #include <Trade\Trade.mqh>
+#include <BotBridge\BotBridge.mqh>
 #include <ICTFutures\ICTFutures_Structure.mqh>
 
 //+------------------------------------------------------------------+
@@ -218,8 +219,22 @@ void FUT_CancelAllPendingOrders(CTrade &trade, const string symbol, const ulong 
       if(ticket == 0) continue;
       if(OrderGetString(ORDER_SYMBOL) != symbol) continue;
       if((ulong)OrderGetInteger(ORDER_MAGIC) != magic) continue;
+      long oType = OrderGetInteger(ORDER_TYPE);
+      string dirStr = (oType == ORDER_TYPE_BUY_LIMIT || oType == ORDER_TYPE_BUY_STOP) ? "BUY" : "SELL";
       if(trade.OrderDelete(ticket))
+      {
          PrintFormat("[FUT PENDING CANCEL] Ticket=%I64u (%s).", ticket, reason);
+         BotBridge_LogTradeManage("PENDING_CANCELED", magic, BotBridge_StrategyNameByMagic(magic),
+                                  symbol, _Period, ticket, dirStr, reason,
+                                  StringFormat("{\"ticket\":%I64u,\"order_type\":\"%s\",\"reason\":\"%s\"}",
+                                               ticket, EnumToString((ENUM_ORDER_TYPE)oType), BotBridge_JsonEscape(reason)));
+      }
+      else
+      {
+         BotBridge_LogOrderError(magic, BotBridge_StrategyNameByMagic(magic), symbol, _Period, dirStr,
+                                 trade.ResultRetcode(), trade.ResultRetcodeDescription(), GetLastError(),
+                                 0.0, 0.0, 0.0, 0.0, "FUT_PENDING_CANCEL: " + reason);
+      }
    }
 }
 
@@ -233,8 +248,23 @@ void FUT_FlattenSymbolEOD(CTrade &trade, const string symbol, const ulong magic,
       if(ticket == 0) continue;
       if(PositionGetString(POSITION_SYMBOL) != symbol) continue;
       if((ulong)PositionGetInteger(POSITION_MAGIC) != magic) continue;
+      string dirStr = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      double prof = PositionGetDouble(POSITION_PROFIT);
       if(trade.PositionClose(ticket))
+      {
          PrintFormat("[FUT EOD FLATTEN] Ticket=%I64u closed (%s).", ticket, reason);
+         BotBridge_LogTradeManage("EOD_FLATTEN", magic, BotBridge_StrategyNameByMagic(magic),
+                                  symbol, _Period, ticket, dirStr, reason,
+                                  StringFormat("{\"ticket\":%I64u,\"volume\":%.2f,\"floating_pnl\":%.2f,\"reason\":\"%s\"}",
+                                               ticket, vol, prof, BotBridge_JsonEscape(reason)));
+      }
+      else
+      {
+         BotBridge_LogOrderError(magic, BotBridge_StrategyNameByMagic(magic), symbol, _Period, dirStr,
+                                 trade.ResultRetcode(), trade.ResultRetcodeDescription(), GetLastError(),
+                                 0.0, vol, 0.0, 0.0, "FUT_EOD_FLATTEN: " + reason);
+      }
    }
 }
 
@@ -262,8 +292,14 @@ void FUT_ManagePendingInvalidation(CTrade &trade, const string symbol, const ulo
 
       if(maxOrderTime > 0 && TimeCurrent() >= maxOrderTime)
       {
-         trade.OrderDelete(ticket);
-         PrintFormat("[FUT PENDING EXPIRED] Ticket=%I64u.", ticket);
+         if(trade.OrderDelete(ticket))
+         {
+            PrintFormat("[FUT PENDING EXPIRED] Ticket=%I64u.", ticket);
+            BotBridge_LogTradeManage("PENDING_CANCELED", magic, BotBridge_StrategyNameByMagic(magic),
+                                     symbol, _Period, ticket, (oType == ORDER_TYPE_BUY_LIMIT ? "BUY" : "SELL"),
+                                     "PENDING_EXPIRED",
+                                     StringFormat("{\"ticket\":%I64u,\"code\":\"PENDING_EXPIRED\",\"open_price\":%.2f}", ticket, oPrice));
+         }
          continue;
       }
 
@@ -276,8 +312,15 @@ void FUT_ManagePendingInvalidation(CTrade &trade, const string symbol, const ulo
                                                  : ((oTP > oPrice) ? oTP : 0.0);
          if((runAway > 0.0 && bid >= runAway) || (oSL > 0.0 && bid <= oSL))
          {
-            trade.OrderDelete(ticket);
-            PrintFormat("[FUT PENDING INVALIDATED] BUY_LIMIT %I64u canceled pre-fill.", ticket);
+            string code = (oSL > 0.0 && bid <= oSL) ? "PENDING_SL_BREACHED" : "PENDING_RUNAWAY_TARGET";
+            if(trade.OrderDelete(ticket))
+            {
+               PrintFormat("[FUT PENDING INVALIDATED] BUY_LIMIT %I64u canceled pre-fill (%s).", ticket, code);
+               BotBridge_LogTradeManage("PENDING_CANCELED", magic, BotBridge_StrategyNameByMagic(magic),
+                                        symbol, _Period, ticket, "BUY", code,
+                                        StringFormat("{\"ticket\":%I64u,\"code\":\"%s\",\"bid\":%.2f,\"sl\":%.2f,\"runaway\":%.2f}",
+                                                     ticket, code, bid, oSL, runAway));
+            }
          }
       }
       else if(oType == ORDER_TYPE_SELL_LIMIT)
@@ -286,8 +329,15 @@ void FUT_ManagePendingInvalidation(CTrade &trade, const string symbol, const ulo
                                                  : ((oTP > 0.0 && oTP < oPrice) ? oTP : 0.0);
          if((runAway > 0.0 && ask <= runAway) || (oSL > 0.0 && ask >= oSL))
          {
-            trade.OrderDelete(ticket);
-            PrintFormat("[FUT PENDING INVALIDATED] SELL_LIMIT %I64u canceled pre-fill.", ticket);
+            string code = (oSL > 0.0 && ask >= oSL) ? "PENDING_SL_BREACHED" : "PENDING_RUNAWAY_TARGET";
+            if(trade.OrderDelete(ticket))
+            {
+               PrintFormat("[FUT PENDING INVALIDATED] SELL_LIMIT %I64u canceled pre-fill (%s).", ticket, code);
+               BotBridge_LogTradeManage("PENDING_CANCELED", magic, BotBridge_StrategyNameByMagic(magic),
+                                        symbol, _Period, ticket, "SELL", code,
+                                        StringFormat("{\"ticket\":%I64u,\"code\":\"%s\",\"ask\":%.2f,\"sl\":%.2f,\"runaway\":%.2f}",
+                                                     ticket, code, ask, oSL, runAway));
+            }
          }
       }
    }
@@ -514,6 +564,18 @@ void FUT_ManageOpenPositions(CTrade &trade, const string symbol, const ulong mag
             {
                FUT_MarkPartialDone(partialDoneTickets, ticket);
                PrintFormat("[FUT PARTIAL TP] Ticket=%I64u closed %.2f at %.2fR.", ticket, closeVol, profitR);
+               BotBridge_LogTradeManage("TRADE_PARTIAL_TP", magic, BotBridge_StrategyNameByMagic(magic),
+                                        symbol, _Period, ticket, (posType == POSITION_TYPE_BUY ? "BUY" : "SELL"),
+                                        StringFormat("Closed %.2f/%.2f lots at +%.2fR", closeVol, volume, profitR),
+                                        StringFormat("{\"ticket\":%I64u,\"closed_vol\":%.2f,\"rem_vol\":%.2f,\"profit_r\":%.2f,\"trigger_r\":%.2f}",
+                                                     ticket, closeVol, remVol, profitR, partialTriggerR));
+            }
+            else
+            {
+               BotBridge_LogOrderError(magic, BotBridge_StrategyNameByMagic(magic), symbol, _Period,
+                                       (posType == POSITION_TYPE_BUY ? "BUY" : "SELL"),
+                                       trade.ResultRetcode(), trade.ResultRetcodeDescription(), GetLastError(),
+                                       0.0, closeVol, currentSL, currentTP, "FUT_PARTIAL_TP");
             }
          }
          else
@@ -523,38 +585,66 @@ void FUT_ManageOpenPositions(CTrade &trade, const string symbol, const ulong mag
       }
 
       double newSL = currentSL;
+      bool   isTrailMove = false;
+      bool   isBEMove    = false;
       if(posType == POSITION_TYPE_BUY)
       {
          if(useBreakEven && profitR >= beTriggerR)
          {
             double beSL = NormalizeDouble(openPrice + oneR * beLockR, digits);
-            if(beSL > newSL && (bid - beSL) >= minStop) newSL = beSL;
+            if(beSL > newSL && (bid - beSL) >= minStop) { newSL = beSL; isBEMove = true; }
          }
          if(useATRTrail && atrVal > 0.0 && profitR >= trailStartR)
          {
             double trailSL = NormalizeDouble(bid - atrVal * trailDistATR, digits);
             if(trailSL > openPrice && (trailSL - newSL) >= (atrVal * trailStepATR) && (bid - trailSL) >= minStop)
+            {
                newSL = trailSL;
+               isTrailMove = true;
+            }
          }
          if(newSL > currentSL + point && (currentSL == 0.0 || MathAbs(bid - currentSL) > freeze))
-            trade.PositionModify(ticket, newSL, currentTP);
+         {
+            if(trade.PositionModify(ticket, newSL, currentTP))
+            {
+               string evType = isTrailMove ? "TRADE_TRAIL_MOVED" : (isBEMove ? "TRADE_BE_MOVED" : "TRADE_SL_MOVED");
+               BotBridge_LogTradeManage(evType, magic, BotBridge_StrategyNameByMagic(magic),
+                                        symbol, _Period, ticket, "BUY",
+                                        StringFormat("SL %.*f -> %.*f (+%.2fR)", digits, currentSL, digits, newSL, profitR),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"profit_r\":%.2f,\"atr\":%.*f}",
+                                                     ticket, digits, currentSL, digits, newSL, profitR, digits, atrVal));
+            }
+         }
       }
       else if(posType == POSITION_TYPE_SELL)
       {
          if(useBreakEven && profitR >= beTriggerR)
          {
             double beSL = NormalizeDouble(openPrice - oneR * beLockR, digits);
-            if((newSL == 0.0 || beSL < newSL) && (beSL - ask) >= minStop) newSL = beSL;
+            if((newSL == 0.0 || beSL < newSL) && (beSL - ask) >= minStop) { newSL = beSL; isBEMove = true; }
          }
          if(useATRTrail && atrVal > 0.0 && profitR >= trailStartR)
          {
             double trailSL = NormalizeDouble(ask + atrVal * trailDistATR, digits);
             if(trailSL < openPrice && (newSL == 0.0 || (newSL - trailSL) >= (atrVal * trailStepATR)) && (trailSL - ask) >= minStop)
+            {
                newSL = trailSL;
+               isTrailMove = true;
+            }
          }
          if(newSL > 0.0 && (currentSL == 0.0 || newSL < currentSL - point) &&
             (currentSL == 0.0 || MathAbs(currentSL - ask) > freeze))
-            trade.PositionModify(ticket, newSL, currentTP);
+         {
+            if(trade.PositionModify(ticket, newSL, currentTP))
+            {
+               string evType = isTrailMove ? "TRADE_TRAIL_MOVED" : (isBEMove ? "TRADE_BE_MOVED" : "TRADE_SL_MOVED");
+               BotBridge_LogTradeManage(evType, magic, BotBridge_StrategyNameByMagic(magic),
+                                        symbol, _Period, ticket, "SELL",
+                                        StringFormat("SL %.*f -> %.*f (+%.2fR)", digits, currentSL, digits, newSL, profitR),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"profit_r\":%.2f,\"atr\":%.*f}",
+                                                     ticket, digits, currentSL, digits, newSL, profitR, digits, atrVal));
+            }
+         }
       }
    }
 }

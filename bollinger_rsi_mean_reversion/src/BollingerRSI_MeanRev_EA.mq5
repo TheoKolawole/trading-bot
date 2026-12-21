@@ -203,6 +203,17 @@ int OnInit()
    BotBridge_SyncControlFromDisk(false);
    BotBridge_Heartbeat(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
                        "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
+   BotBridge_LogLifecycle("EA_STARTED", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                          StringFormat("%s | BB(%d,%.1f) RSI(%d) | MaxADX=%.1f | TP=%s | Risk=%.2f%%",
+                                       InpTradeComment, InpBBPeriod, InpBBDeviation, InpRSIPeriod,
+                                       InpMaxADX, EnumToString(InpTPMode), InpRiskPercent),
+                          StringFormat("{\"comment\":\"%s\",\"entry_mode\":\"%s\",\"tp_mode\":\"%s\",\"sl_mode\":\"%s\","
+                                       "\"bb_period\":%d,\"bb_dev\":%.1f,\"rsi_period\":%d,\"rsi_os\":%.1f,\"rsi_ob\":%.1f,"
+                                       "\"max_adx\":%.1f,\"max_hold_bars\":%d,\"risk_pct\":%.2f,\"max_daily_loss_pct\":%.2f}",
+                                       BotBridge_JsonEscape(InpTradeComment), EnumToString(InpEntryMode),
+                                       EnumToString(InpTPMode), EnumToString(InpSLMode),
+                                       InpBBPeriod, InpBBDeviation, InpRSIPeriod, InpRSIOversold, InpRSIOverbought,
+                                       InpMaxADX, InpMaxHoldBars, InpRiskPercent, InpMaxDailyLossPct));
 
    return(INIT_SUCCEEDED);
 }
@@ -215,6 +226,9 @@ void OnDeinit(const int reason)
    ReleaseIndicators();
    if(!MQLInfoInteger(MQL_OPTIMIZATION))
       Comment("");
+   BotBridge_LogLifecycle("EA_STOPPED", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                          StringFormat("%s stopped (reason=%d)", InpTradeComment, reason),
+                          StringFormat("{\"deinit_reason\":%d}", reason));
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
 }
 
@@ -346,9 +360,23 @@ void ManageDynamicMeanExits()
       if(InpTPMode == MR_TP_DYNAMIC_MIDBAND)
       {
          if(posType == POSITION_TYPE_BUY && bid >= g_liveMidBand)
-            g_trade.PositionClose(ticket);
+         {
+            double prof = PositionGetDouble(POSITION_PROFIT);
+            if(g_trade.PositionClose(ticket))
+               BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                        ticket, "BUY", "Dynamic Mid-Band TP Reached",
+                                        StringFormat("{\"ticket\":%I64u,\"mid_band\":%.*f,\"bid\":%.*f,\"floating_pnl\":%.2f}",
+                                                     ticket, digits, g_liveMidBand, digits, bid, prof));
+         }
          else if(posType == POSITION_TYPE_SELL && ask <= g_liveMidBand)
-            g_trade.PositionClose(ticket);
+         {
+            double prof = PositionGetDouble(POSITION_PROFIT);
+            if(g_trade.PositionClose(ticket))
+               BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                        ticket, "SELL", "Dynamic Mid-Band TP Reached",
+                                        StringFormat("{\"ticket\":%I64u,\"mid_band\":%.*f,\"ask\":%.*f,\"floating_pnl\":%.2f}",
+                                                     ticket, digits, g_liveMidBand, digits, ask, prof));
+         }
       }
       else if(InpTPMode == MR_TP_OPPOSITE_BAND)
       {
@@ -356,21 +384,36 @@ void ManageDynamicMeanExits()
          {
             if(g_liveUpperBand > 0.0 && bid >= g_liveUpperBand)
             {
-               g_trade.PositionClose(ticket);
+               double prof = PositionGetDouble(POSITION_PROFIT);
+               if(g_trade.PositionClose(ticket))
+                  BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                           ticket, "BUY", "Opposite Upper-Band TP Reached",
+                                           StringFormat("{\"ticket\":%I64u,\"upper_band\":%.*f,\"bid\":%.*f,\"floating_pnl\":%.2f}",
+                                                        ticket, digits, g_liveUpperBand, digits, bid, prof));
                continue;
             }
             if(InpLockBEAtMidBand && bid >= g_liveMidBand)
             {
                double beSL = NormalizeDouble(openPrice + InpBELockPips * g_pipSize, digits);
                if(beSL > curSL + _Point && (bid - beSL) >= minStop && (curSL == 0.0 || MathAbs(bid - curSL) > freeze))
-                  g_trade.PositionModify(ticket, beSL, curTP);
+               {
+                  if(g_trade.PositionModify(ticket, beSL, curTP))
+                     BotBridge_LogTradeManage("TRADE_BE_MOVED", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                              ticket, "BUY", StringFormat("Mid-Band BE Lock %.*f -> %.*f", digits, curSL, digits, beSL),
+                                              StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f}", ticket, digits, curSL, digits, beSL));
+               }
             }
          }
          else if(posType == POSITION_TYPE_SELL)
          {
             if(g_liveLowerBand > 0.0 && ask <= g_liveLowerBand)
             {
-               g_trade.PositionClose(ticket);
+               double prof = PositionGetDouble(POSITION_PROFIT);
+               if(g_trade.PositionClose(ticket))
+                  BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                           ticket, "SELL", "Opposite Lower-Band TP Reached",
+                                           StringFormat("{\"ticket\":%I64u,\"lower_band\":%.*f,\"ask\":%.*f,\"floating_pnl\":%.2f}",
+                                                        ticket, digits, g_liveLowerBand, digits, ask, prof));
                continue;
             }
             if(InpLockBEAtMidBand && ask <= g_liveMidBand)
@@ -378,7 +421,12 @@ void ManageDynamicMeanExits()
                double beSL = NormalizeDouble(openPrice - InpBELockPips * g_pipSize, digits);
                if((curSL == 0.0 || beSL < curSL - _Point) && (beSL - ask) >= minStop &&
                   (curSL == 0.0 || MathAbs(curSL - ask) > freeze))
-                  g_trade.PositionModify(ticket, beSL, curTP);
+               {
+                  if(g_trade.PositionModify(ticket, beSL, curTP))
+                     BotBridge_LogTradeManage("TRADE_BE_MOVED", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                              ticket, "SELL", StringFormat("Mid-Band BE Lock %.*f -> %.*f", digits, curSL, digits, beSL),
+                                              StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f}", ticket, digits, curSL, digits, beSL));
+               }
             }
          }
       }
@@ -426,12 +474,24 @@ void OnNewBar(const datetime currentBarTime, const bool inRollover)
    if(InpMaxTradesPerDay > 0 && tradesToday >= InpMaxTradesPerDay)
       return;
    if(InpMaxConsecLossesDay > 0 && consecLosses >= InpMaxConsecLossesDay)
+   {
+      BotBridge_LogRiskGuard(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                             "CONSEC_LOSS_PAUSE", StringFormat("%d/%d", consecLosses, InpMaxConsecLossesDay),
+                             StringFormat("{\"consec_losses\":%d,\"limit\":%d}", consecLosses, InpMaxConsecLossesDay));
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                  "CONSEC_LOSS_PAUSE", StringFormat("%d/%d", consecLosses, InpMaxConsecLossesDay));
       return;
+   }
 
    double dailyPnLPct = 0.0;
    if(IsDailyLossLimitHit(dailyPnLPct))
    {
       g_dailyHalted = true;
+      BotBridge_LogRiskGuard(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                             "DAILY_LOSS_CAP", StringFormat("%.2f%% <= -%.2f%%", dailyPnLPct, InpMaxDailyLossPct),
+                             StringFormat("{\"daily_pnl_pct\":%.2f,\"limit_pct\":%.2f}", dailyPnLPct, InpMaxDailyLossPct));
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                  "DAILY_LOSS_CAP", StringFormat("%.2f%%", dailyPnLPct));
       return;
    }
    g_dailyHalted = false;
@@ -499,13 +559,21 @@ void OnNewBar(const datetime currentBarTime, const bool inRollover)
    if(signal == 0)
       return;
 
+   string sigDir = (signal > 0) ? "BUY" : "SELL";
+
    // Block counter-drift fades when 200 EMA is sloping strongly against the fade direction
    if(InpUseMacroSlopeGuard && InpMacroSlopeBars > 0)
    {
       double macroDelta = macroMA[1] - macroMA[1 + InpMacroSlopeBars];
       double maxDrift   = atr[1] * InpMaxMacroSlopeATR;
-      if(signal > 0 && macroDelta < -maxDrift) return; // Strong downtrend -> don't catch falling knife
-      if(signal < 0 && macroDelta >  maxDrift) return; // Strong uptrend -> don't fade rally
+      if((signal > 0 && macroDelta < -maxDrift) || (signal < 0 && macroDelta > maxDrift))
+      {
+         BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                     "MACRO_SLOPE_COUNTER_TREND", StringFormat("%s drift=%.2fx ATR", sigDir, macroDelta / atr[1]),
+                                     StringFormat("{\"signal\":\"%s\",\"rsi\":%.2f,\"adx\":%.2f,\"macro_drift_atr\":%.2f}",
+                                                  sigDir, rsi[1], adx[1], macroDelta / atr[1]));
+         return;
+      }
    }
 
    // 7. Compute SL, expected Target Distance, Spread-to-Target Guard, and execute
@@ -525,29 +593,53 @@ void OnNewBar(const datetime currentBarTime, const bool inRollover)
    else
       expectedTargetDist = atr[1] * InpATRMultiplierTP;
 
+   double targetPips = (g_pipSize > 0.0) ? (expectedTargetDist / g_pipSize) : 0.0;
    if(expectedTargetDist < InpMinTargetPips * g_pipSize)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                  "TARGET_TOO_SMALL", StringFormat("%s target=%.1fp < %.1fp", sigDir, targetPips, InpMinTargetPips));
       return;
+   }
 
    double spreadPips = GetCurrentSpreadPips();
    if(InpMaxSpreadPips > 0.0 && spreadPips > InpMaxSpreadPips)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                  "SPREAD_TOO_WIDE", StringFormat("%s %.2fp > %.2fp", sigDir, spreadPips, InpMaxSpreadPips));
       return;
+   }
 
-   double targetPips = (g_pipSize > 0.0) ? (expectedTargetDist / g_pipSize) : 0.0;
    if(InpMaxSpreadToTargetPct > 0.0 && targetPips > 0.0 &&
       ((spreadPips / targetPips) * 100.0 > InpMaxSpreadToTargetPct))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                  "SPREAD_TARGET_RATIO", StringFormat("%s %.1f%% > %.1f%%", sigDir, (spreadPips / targetPips) * 100.0, InpMaxSpreadToTargetPct));
       return;
+   }
 
    double slDist = ComputeMeanRevSLDist(signal, entryPrice, low1, low2, high1, high2, atr[1]);
    double lots   = CalculateLotSize(slDist);
    if(lots <= 0.0)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period, "LOT_SIZE_ZERO", sigDir);
       return;
+   }
 
    // Hard server-side TP: exact target in MR_TP_FIXED_ATR, or generous safety ceiling in dynamic band modes
    double hardTPDist = (InpTPMode == MR_TP_FIXED_ATR)
                        ? MathMax(atr[1] * InpATRMultiplierTP, GetBrokerMinStopDistance())
                        : MathMax(expectedTargetDist * 1.5, atr[1] * MathMax(InpATRMultiplierTP, 2.5));
 
-   if(ExecuteMeanRevOrder(signal, lots, entryPrice, slDist, hardTPDist))
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   string featJson = StringFormat(
+      "{\"strategy_family\":\"BollingerRSI_MeanRev\",\"entry_mode\":\"%s\",\"tp_mode\":\"%s\","
+      "\"rsi\":%.2f,\"adx\":%.2f,\"bw_atr\":%.2f,\"atr_pips\":%.2f,\"expected_target_pips\":%.2f,"
+      "\"mid_band\":%.*f,\"upper_band\":%.*f,\"lower_band\":%.*f}",
+      EnumToString(InpEntryMode), EnumToString(InpTPMode), rsi[1], adx[1], bwATR,
+      (g_pipSize > 0.0 ? atr[1] / g_pipSize : 0.0), targetPips,
+      digits, mid[1], digits, upper[1], digits, lower[1]);
+
+   if(ExecuteMeanRevOrder(signal, lots, entryPrice, slDist, hardTPDist, featJson))
       g_lastEntryBarTime = currentBarTime;
 }
 
@@ -632,8 +724,16 @@ void EnforceTimeStop(const datetime currentBarTime)
       int barsHeld = Bars(_Symbol, _Period, openTime, currentBarTime) - 1;
       if(barsHeld >= InpMaxHoldBars)
       {
+         string dirStr = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+         double prof = PositionGetDouble(POSITION_PROFIT);
          if(g_trade.PositionClose(ticket))
+         {
             PrintFormat("[TIME-STOP] Ticket=%I64u closed after %d bars (max %d).", ticket, barsHeld, InpMaxHoldBars);
+            BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                     ticket, dirStr, StringFormat("Time-Stop (%d/%d bars)", barsHeld, InpMaxHoldBars),
+                                     StringFormat("{\"ticket\":%I64u,\"bars_held\":%d,\"max_bars\":%d,\"floating_pnl\":%.2f}",
+                                                  ticket, barsHeld, InpMaxHoldBars, prof));
+         }
       }
    }
 }
@@ -642,7 +742,7 @@ void EnforceTimeStop(const datetime currentBarTime)
 //| Submit market Buy/Sell order                                     |
 //+------------------------------------------------------------------+
 bool ExecuteMeanRevOrder(const int signal, const double lots, const double entryPrice,
-                         const double slDist, const double hardTPDist)
+                         const double slDist, const double hardTPDist, const string featuresJson = "{}")
 {
    int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    ENUM_ORDER_TYPE orderType = (signal > 0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
@@ -651,7 +751,11 @@ bool ExecuteMeanRevOrder(const int signal, const double lots, const double entry
    if(!OrderCalcMargin(orderType, _Symbol, lots, entryPrice, marginReq))
       return(false);
    if(marginReq > AccountInfoDouble(ACCOUNT_MARGIN_FREE) * 0.85)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                  "MARGIN_INSUFFICIENT", StringFormat("need=%.2f free=%.2f", marginReq, AccountInfoDouble(ACCOUNT_MARGIN_FREE)));
       return(false);
+   }
 
    double sl = (signal > 0) ? NormalizeDouble(entryPrice - slDist, digits)
                             : NormalizeDouble(entryPrice + slDist, digits);
@@ -670,16 +774,17 @@ bool ExecuteMeanRevOrder(const int signal, const double lots, const double entry
                   (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, sl, tp, g_liveMidBand);
       BotBridge_LogTradeOpen(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period, tk,
                              (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, sl, tp,
-                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment);
+                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment, featuresJson, g_pipSize);
       return(true);
    }
 
    PrintFormat("[MEANREV FAIL] %s %.2f %s | Retcode=%u (%s)",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
-   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
-                      (signal > 0 ? "BUY" : "SELL"),
-                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
+   BotBridge_LogOrderError(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                           (signal > 0 ? "BUY" : "SELL"),
+                           g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                           entryPrice, lots, sl, tp, InpTradeComment);
    return(false);
 }
 
@@ -764,8 +869,17 @@ void CloseOwnPositions(const string reason)
       if(ticket == 0) continue;
       if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
       if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      string dirStr = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      double prof = PositionGetDouble(POSITION_PROFIT);
       if(g_trade.PositionClose(ticket))
+      {
          PrintFormat("[MEANREV CLOSE] Ticket=%I64u closed (%s).", ticket, reason);
+         BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                                  ticket, dirStr, reason,
+                                  StringFormat("{\"ticket\":%I64u,\"volume\":%.2f,\"floating_pnl\":%.2f,\"reason\":\"%s\"}",
+                                               ticket, vol, prof, BotBridge_JsonEscape(reason)));
+      }
    }
 }
 

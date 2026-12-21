@@ -13,7 +13,17 @@ MT5_LOGS_DIR = Path(
         "/mt5_config/.wine/drive_c/Program Files/MetaTrader 5/logs",
     )
 )
+MT5_EXPERTS_LOGS_DIR = Path(
+    os.getenv(
+        "MT5_EXPERTS_LOGS_DIR",
+        os.getenv("MQL5_LOGS_DIR", str(MT5_LOGS_DIR.parent / "MQL5" / "Logs")),
+    )
+)
+MQL5_LOGS_DIR = MT5_EXPERTS_LOGS_DIR
 DB_PATH = Path(os.getenv("DB_PATH", "/data/trading_dashboard.db"))
+LOG_RETENTION_DAYS = int(os.getenv("LOG_RETENTION_DAYS", "30"))
+MAX_ACTIVITY_ROWS = int(os.getenv("MAX_ACTIVITY_ROWS", os.getenv("ACTIVITY_LOG_RETENTION_ROWS", "100000")))
+ACTIVITY_LOG_RETENTION_ROWS = MAX_ACTIVITY_ROWS
 
 DASHBOARD_USERNAME = os.getenv("DASHBOARD_USERNAME", "admin")
 DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")

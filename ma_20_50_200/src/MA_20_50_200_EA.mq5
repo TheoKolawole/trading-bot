@@ -205,6 +205,18 @@ int OnInit()
    BotBridge_SyncControlFromDisk(false);
    BotBridge_Heartbeat(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
                        "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
+   BotBridge_LogLifecycle("EA_STARTED", InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                          StringFormat("%s | Mode=%s | ADX>=%.1f | Risk=%.2f%%",
+                                       InpTradeComment, EnumToString(InpEntryMode), InpMinADX, InpRiskPercent),
+                          StringFormat("{\"comment\":\"%s\",\"entry_mode\":\"%s\",\"fast\":%d,\"slow\":%d,\"trend\":%d,"
+                                       "\"use_adx\":%s,\"min_adx\":%.1f,\"sltp_mode\":\"%s\",\"trail_mode\":\"%s\","
+                                       "\"risk_pct\":%.2f,\"use_be\":%s,\"use_trail\":%s,\"max_spread\":%.2f,\"max_daily_loss_pct\":%.2f}",
+                                       BotBridge_JsonEscape(InpTradeComment), EnumToString(InpEntryMode),
+                                       InpFastPeriod, InpSlowPeriod, InpTrendPeriod,
+                                       BotBridge_JsonBool(InpUseADXFilter), InpMinADX,
+                                       EnumToString(InpSLTPMode), EnumToString(InpTrailMode),
+                                       InpRiskPercent, BotBridge_JsonBool(InpUseBreakEven),
+                                       BotBridge_JsonBool(InpUseTrailingStop), InpMaxSpreadPips, InpMaxDailyLossPct));
 
    PrintFormat("[INIT OK] %s v1.10 on %s (%s) | Mode=%s | ADX=%s(>=%.1f) | SL/TP=%s | Trail=%s | PipSize=%.5f | Magic=%I64u",
                InpTradeComment, _Symbol, EnumToString(_Period),
@@ -222,6 +234,9 @@ void OnDeinit(const int reason)
    ReleaseIndicators();
    if(!MQLInfoInteger(MQL_OPTIMIZATION))
       Comment("");
+   BotBridge_LogLifecycle("EA_STOPPED", InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                          StringFormat("%s stopped (reason=%d)", InpTradeComment, reason),
+                          StringFormat("{\"deinit_reason\":%d}", reason));
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
 }
 
@@ -328,15 +343,29 @@ void OnNewBar()
    if(signal == 0)
       return;
 
+   string sigDir = (signal > 0) ? "BUY" : "SELL";
+
    // 4. ADX trend-strength filter
    if(InpUseADXFilter)
    {
       if(adx[1] < InpMinADX)
+      {
+         BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                     "ADX_TOO_LOW", StringFormat("%s ADX=%.1f < %.1f", sigDir, adx[1], InpMinADX),
+                                     StringFormat("{\"signal\":\"%s\",\"adx\":%.2f,\"min_adx\":%.2f,\"plus_di\":%.2f,\"minus_di\":%.2f}",
+                                                  sigDir, adx[1], InpMinADX, plusDI[1], minusDI[1]));
          return;
+      }
       if(InpRequireDIDirection)
       {
-         if(signal > 0 && plusDI[1] <= minusDI[1]) return;
-         if(signal < 0 && minusDI[1] <= plusDI[1]) return;
+         if((signal > 0 && plusDI[1] <= minusDI[1]) || (signal < 0 && minusDI[1] <= plusDI[1]))
+         {
+            BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                        "DI_DIRECTION_MISMATCH", StringFormat("%s +DI=%.1f -DI=%.1f", sigDir, plusDI[1], minusDI[1]),
+                                        StringFormat("{\"signal\":\"%s\",\"adx\":%.2f,\"plus_di\":%.2f,\"minus_di\":%.2f}",
+                                                     sigDir, adx[1], plusDI[1], minusDI[1]));
+            return;
+         }
       }
    }
 
@@ -344,6 +373,7 @@ void OnNewBar()
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
    {
       Print("[SKIP] Algo Trading is disabled in MT5 terminal or EA properties.");
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, "ALGO_DISABLED", sigDir);
       return;
    }
 
@@ -354,19 +384,33 @@ void OnNewBar()
       g_dailyHalted = true;
       PrintFormat("[CIRCUIT BREAKER] Daily P&L %.2f%% breached limit -%.2f%%. Blocking new entry.",
                   dailyPnLPct, InpMaxDailyLossPct);
+      BotBridge_LogRiskGuard(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                             "DAILY_LOSS_CAP", StringFormat("%.2f%% <= -%.2f%%", dailyPnLPct, InpMaxDailyLossPct),
+                             StringFormat("{\"daily_pnl_pct\":%.2f,\"limit_pct\":%.2f,\"signal\":\"%s\"}",
+                                          dailyPnLPct, InpMaxDailyLossPct, sigDir));
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                  "DAILY_LOSS_CAP", StringFormat("%.2f%%", dailyPnLPct));
       return;
    }
    g_dailyHalted = false;
 
    // 7. Session & Friday cutoff filter
    if(!IsWithinTradingWindow())
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                  "OFF_SESSION_OR_FRIDAY", sigDir);
       return;
+   }
 
    // 8. Spread filter
    double spreadPips = GetCurrentSpreadPips();
    if(InpMaxSpreadPips > 0.0 && spreadPips > InpMaxSpreadPips)
    {
       PrintFormat("[SKIP] Spread %.2f pips exceeds MaxSpreadPips %.2f.", spreadPips, InpMaxSpreadPips);
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                  "SPREAD_TOO_WIDE", StringFormat("%.2fp > %.2fp", spreadPips, InpMaxSpreadPips),
+                                  StringFormat("{\"signal\":\"%s\",\"spread_pips\":%.2f,\"max_spread\":%.2f}",
+                                               sigDir, spreadPips, InpMaxSpreadPips));
       return;
    }
 
@@ -394,10 +438,23 @@ void OnNewBar()
    if(lots <= 0.0)
    {
       Print("[SKIP] Calculated lot size is invalid or zero.");
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                  "LOT_SIZE_ZERO", sigDir);
       return;
    }
 
-   if(ExecuteEntry(signal, lots, slDist, tpDist))
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   string featJson = StringFormat(
+      "{\"strategy_family\":\"MA_20_50_200\",\"entry_mode\":\"%s\",\"sltp_mode\":\"%s\","
+      "\"fast_ma\":%.*f,\"slow_ma\":%.*f,\"trend_ma\":%.*f,\"adx\":%.2f,\"plus_di\":%.2f,\"minus_di\":%.2f,"
+      "\"atr_pips\":%.2f,\"cross_up\":%s,\"cross_down\":%s}",
+      EnumToString(InpEntryMode), EnumToString(InpSLTPMode),
+      digits, fast[1], digits, slow[1], digits, trend[1],
+      adx[1], plusDI[1], minusDI[1],
+      (g_pipSize > 0.0 ? atr[1] / g_pipSize : 0.0),
+      BotBridge_JsonBool(crossUp), BotBridge_JsonBool(crossDown));
+
+   if(ExecuteEntry(signal, lots, slDist, tpDist, featJson))
       g_lastEntryBarTime = g_lastBarTime;
 }
 
@@ -484,7 +541,8 @@ int EvaluateEntrySignal(const double &fast[], const double &slow[], const double
 //+------------------------------------------------------------------+
 //| Execute market Buy or Sell order with SL/TP and margin check     |
 //+------------------------------------------------------------------+
-bool ExecuteEntry(const int signal, const double lots, const double slDist, const double tpDist)
+bool ExecuteEntry(const int signal, const double lots, const double slDist, const double tpDist,
+                  const string featuresJson = "{}")
 {
    int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
@@ -511,6 +569,8 @@ bool ExecuteEntry(const int signal, const double lots, const double slDist, cons
    if(marginRequired > freeMargin * 0.90)
    {
       PrintFormat("[SKIP] Insufficient free margin (need=%.2f, free=%.2f).", marginRequired, freeMargin);
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                  "MARGIN_INSUFFICIENT", StringFormat("need=%.2f free=%.2f", marginRequired, freeMargin));
       return(false);
    }
 
@@ -529,16 +589,17 @@ bool ExecuteEntry(const int signal, const double lots, const double slDist, cons
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
       BotBridge_LogTradeOpen(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, tk,
                              (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, slPrice, tpPrice,
-                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment);
+                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment, featuresJson, g_pipSize);
       return(true);
    }
 
    PrintFormat("[ORDER FAILED] %s %.2f %s | Retcode=%u (%s) | LastError=%d",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError());
-   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
-                      (signal > 0 ? "BUY" : "SELL"),
-                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
+   BotBridge_LogOrderError(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                           (signal > 0 ? "BUY" : "SELL"),
+                           g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                           entryPrice, lots, slPrice, tpPrice, InpTradeComment);
    return(false);
 }
 
@@ -668,50 +729,70 @@ void ManageOpenPositions()
       if(posType == POSITION_TYPE_BUY)
       {
          double profitDist = bid - openPrice;
+         bool isBEMove = false, isTrailMove = false;
 
          if(InpUseBreakEven && profitDist >= beTriggerDist)
          {
             double beSL = NormalizeDouble(openPrice + beLockDist, digits);
-            if(beSL > newSL && (bid - beSL) >= minStop)
-               newSL = beSL;
+            if(beSL > newSL && (bid - beSL) >= minStop) { newSL = beSL; isBEMove = true; }
          }
 
          if(InpUseTrailingStop && profitDist >= trailStartDist)
          {
             double trailSL = NormalizeDouble(bid - trailDist, digits);
             if(trailSL > openPrice && (trailSL - newSL) >= trailStepDist && (bid - trailSL) >= minStop)
+            {
                newSL = trailSL;
+               isTrailMove = true;
+            }
          }
 
          if(newSL > currentSL + _Point && (currentSL == 0.0 || MathAbs(bid - currentSL) > freeze))
          {
             if(g_trade.PositionModify(ticket, newSL, currentTP))
+            {
                PrintFormat("[MODIFY OK] Ticket=%I64u BUY SL moved %.5f -> %.5f", ticket, currentSL, newSL);
+               BotBridge_LogTradeManage(isTrailMove ? "TRADE_TRAIL_MOVED" : (isBEMove ? "TRADE_BE_MOVED" : "TRADE_SL_MOVED"),
+                                        InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, ticket, "BUY",
+                                        StringFormat("SL %.*f -> %.*f", digits, currentSL, digits, newSL),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"atr\":%.*f}",
+                                                     ticket, digits, currentSL, digits, newSL, digits, atrDist));
+            }
          }
       }
       else if(posType == POSITION_TYPE_SELL)
       {
          double profitDist = openPrice - ask;
+         bool isBEMove = false, isTrailMove = false;
 
          if(InpUseBreakEven && profitDist >= beTriggerDist)
          {
             double beSL = NormalizeDouble(openPrice - beLockDist, digits);
-            if((newSL == 0.0 || beSL < newSL) && (beSL - ask) >= minStop)
-               newSL = beSL;
+            if((newSL == 0.0 || beSL < newSL) && (beSL - ask) >= minStop) { newSL = beSL; isBEMove = true; }
          }
 
          if(InpUseTrailingStop && profitDist >= trailStartDist)
          {
             double trailSL = NormalizeDouble(ask + trailDist, digits);
             if(trailSL < openPrice && (newSL == 0.0 || (newSL - trailSL) >= trailStepDist) && (trailSL - ask) >= minStop)
+            {
                newSL = trailSL;
+               isTrailMove = true;
+            }
          }
 
          if(newSL > 0.0 && (currentSL == 0.0 || newSL < currentSL - _Point) &&
             (currentSL == 0.0 || MathAbs(currentSL - ask) > freeze))
          {
             if(g_trade.PositionModify(ticket, newSL, currentTP))
+            {
                PrintFormat("[MODIFY OK] Ticket=%I64u SELL SL moved %.5f -> %.5f", ticket, currentSL, newSL);
+               BotBridge_LogTradeManage(isTrailMove ? "TRADE_TRAIL_MOVED" : (isBEMove ? "TRADE_BE_MOVED" : "TRADE_SL_MOVED"),
+                                        InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, ticket, "SELL",
+                                        StringFormat("SL %.*f -> %.*f", digits, currentSL, digits, newSL),
+                                        StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"atr\":%.*f}",
+                                                     ticket, digits, currentSL, digits, newSL, digits, atrDist));
+            }
          }
       }
    }
@@ -730,11 +811,25 @@ void CloseSymbolPositions(const ENUM_POSITION_TYPE targetType, const string reas
       if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
       if((ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE) != targetType) continue;
 
+      double vol = PositionGetDouble(POSITION_VOLUME);
+      double prof = PositionGetDouble(POSITION_PROFIT);
+      string dirStr = (targetType == POSITION_TYPE_BUY) ? "BUY" : "SELL";
       if(g_trade.PositionClose(ticket))
+      {
          PrintFormat("[CLOSE OK] Ticket=%I64u closed (%s).", ticket, reason);
+         BotBridge_LogTradeManage("TRADE_SIGNAL_EXIT", InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                                  ticket, dirStr, reason,
+                                  StringFormat("{\"ticket\":%I64u,\"volume\":%.2f,\"floating_pnl\":%.2f,\"reason\":\"%s\"}",
+                                               ticket, vol, prof, BotBridge_JsonEscape(reason)));
+      }
       else
+      {
          PrintFormat("[CLOSE FAILED] Ticket=%I64u | Retcode=%u (%s)",
                      ticket, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+         BotBridge_LogOrderError(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, dirStr,
+                                 g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                                 0.0, vol, 0.0, 0.0, "SIGNAL_EXIT: " + reason);
+      }
    }
 }
 

@@ -252,6 +252,24 @@ int OnInit()
    BotBridge_SyncControlFromDisk(false);
    BotBridge_Heartbeat(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
                        "ACTIVE", InpTradeComment, FUT_GetSpreadInUnits(_Symbol, g_unitSize), 0.0, true);
+   BotBridge_LogLifecycle("EA_STARTED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                          StringFormat("%s | Entry=%s | Risk=%.2f%% | Unit=%.4f",
+                                       InpTradeComment, EnumToString(InpEntryStyle), InpRiskPercent, g_unitSize),
+                          StringFormat("{\"comment\":\"%s\",\"entry_style\":\"%s\",\"bias_mode\":\"%s\",\"unit_size\":%.4f,"
+                                       "\"structure_tf\":\"%s\",\"risk_pct\":%.2f,\"sl_mode\":\"%s\",\"tp_mode\":\"%s\","
+                                       "\"default_rr\":%.2f,\"win_lon\":%s,\"win_nyam\":%s,\"win_nypm\":%s,"
+                                       "\"eod_flatten\":%s,\"use_partial\":%s,\"use_be\":%s,\"use_trail\":%s,"
+                                       "\"news_filter\":%s,\"smt\":\"%s\",\"max_trades_day\":%d,\"max_daily_loss_pct\":%.2f}",
+                                       BotBridge_JsonEscape(InpTradeComment), EnumToString(InpEntryStyle),
+                                       EnumToString(InpBiasMode), g_unitSize, EnumToString(InpStructureTF),
+                                       InpRiskPercent, EnumToString(InpSLMode), EnumToString(InpTPMode),
+                                       InpDefaultRR, BotBridge_JsonBool(InpTradeLondonSB),
+                                       BotBridge_JsonBool(InpTradeNYAMSB), BotBridge_JsonBool(InpTradeNYPMSB),
+                                       BotBridge_JsonBool(InpFlattenBeforeEOD), BotBridge_JsonBool(InpUsePartialTP),
+                                       BotBridge_JsonBool(InpUseBreakEven), BotBridge_JsonBool(InpUseATRTrail),
+                                       BotBridge_JsonBool(InpUseNewsFilter),
+                                       BotBridge_JsonEscape(StringLen(g_smtSymbol) > 0 ? g_smtSymbol : "OFF"),
+                                       InpMaxTradesPerDay, InpMaxDailyLossPct));
 
    PrintFormat("[INIT OK] %s v1.20 | %s %s (Struct=%s, SMT=%s) | Unit=%.4f | Win(Lon=%d NYAM=%d NYPM=%d) | News=%d(Smart=%d) | Magic=%I64u",
                InpTradeComment, _Symbol, EnumToString(_Period), EnumToString(InpStructureTF),
@@ -267,6 +285,9 @@ void OnDeinit(const int reason)
    ReleaseHandles();
    if(!MQLInfoInteger(MQL_OPTIMIZATION))
       Comment("");
+   BotBridge_LogLifecycle("EA_STOPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                          StringFormat("%s stopped (reason=%d)", InpTradeComment, reason),
+                          StringFormat("{\"deinit_reason\":%d}", reason));
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
 }
 
@@ -519,6 +540,9 @@ void OnNewBar()
    if(InpMaxTradesPerDay > 0 && tradesToday >= InpMaxTradesPerDay) return;
    if(InpMaxConsecLossesDay > 0 && consecLosses >= InpMaxConsecLossesDay)
    {
+      BotBridge_LogRiskGuard(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                             "CONSEC_LOSS_PAUSE", StringFormat("%d/%d", consecLosses, InpMaxConsecLossesDay),
+                             StringFormat("{\"consec_losses\":%d,\"limit\":%d}", consecLosses, InpMaxConsecLossesDay));
       BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
                                   "CONSEC_LOSS_PAUSE", StringFormat("%d/%d", consecLosses, InpMaxConsecLossesDay));
       return;
@@ -531,6 +555,9 @@ void OnNewBar()
       g_dailyHalted = true;
       g_haltReason  = haltReason;
       PrintFormat("[FUT GUARD %s] Daily P&L %.2f%% triggered. Blocking new entries.", haltReason, dailyPnLPct);
+      BotBridge_LogRiskGuard(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                             "DAILY_GUARD_" + haltReason, StringFormat("%.2f%%", dailyPnLPct),
+                             StringFormat("{\"daily_pnl_pct\":%.2f,\"guard\":\"%s\"}", dailyPnLPct, haltReason));
       BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
                                   "DAILY_GUARD_" + haltReason, StringFormat("%.2f%%", dailyPnLPct));
       return;
@@ -737,16 +764,31 @@ void ProcessRetestConfirmation(const double atrVal, const MqlDateTime &nyNow)
                                 : (g_activeRetest.fvg.zoneLow - c1);
    double maxChase  = MathMin(MathMax(fvgSpan * InpMaxRetestChaseFVG, atrVal * 1.00), atrVal * 1.45);
    if(InpMaxRetestChaseFVG > 0.0 && chaseDist > maxChase)
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"),
+                         StringFormat("RETEST_CHASE_BLOCKED: %.1fu > %.1fu", chaseDist / g_unitSize, maxChase / g_unitSize),
+                         StringFormat("{\"chase_units\":%.2f,\"max_chase_units\":%.2f,\"bars_waited\":%d}",
+                                      chaseDist / g_unitSize, maxChase / g_unitSize, g_retestBarsWaited));
       return;
+   }
 
    if(!FUT_CheckRetestDealingRange(dir, c1, g_activeRetest.rangeLow, g_activeRetest.rangeHigh,
                                    InpRequirePremiumDisc))
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), "RETEST_DEALING_RANGE",
+                         StringFormat("{\"close\":%.2f,\"range_low\":%.2f,\"range_high\":%.2f,\"bars_waited\":%d}",
+                                      c1, g_activeRetest.rangeLow, g_activeRetest.rangeHigh, g_retestBarsWaited));
       return;
+   }
 
    string newsEv = "";
    if(g_news.IsNewsBlackout(TimeCurrent(), newsEv))
    {
       PrintFormat("[FUT SB NEWS BLOCK] Retest skipped during %s.", newsEv);
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), "RETEST_NEWS_BLOCKED: " + newsEv);
       if(InpCancelPendingOnNews) g_activeRetest.valid = false;
       return;
    }
@@ -890,10 +932,21 @@ void SubmitOrder(const SFUT_Setup &setup, const SFUT_LiquidityPool &pools[],
    double tpPrice = NormalizeDouble((dir > 0) ? (entryPrice + tpDist) : (entryPrice - tpDist), digits);
 
    double lots = FUT_CalculateLotSize(_Symbol, InpLotMode, InpRiskPercent, InpFixedLots, InpMaxLotSize, slDist);
-   if(lots <= 0.0) return;
+   if(lots <= 0.0)
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), StringFormat("LOT_SIZE_ZERO: sl=%.1fu", slUnits));
+      return;
+   }
 
    ENUM_ORDER_TYPE mOrder = (dir > 0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
-   if(!FUT_CheckFreeMargin(mOrder, _Symbol, lots, entryPrice, 0.85)) return;
+   if(!FUT_CheckFreeMargin(mOrder, _Symbol, lots, entryPrice, 0.85))
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"),
+                         StringFormat("MARGIN_INSUFFICIENT: lots=%.2f free=%.2f", lots, AccountInfoDouble(ACCOUNT_MARGIN_FREE)));
+      return;
+   }
 
    bool ok = false;
    if(useMarket)
@@ -912,25 +965,38 @@ void SubmitOrder(const SFUT_Setup &setup, const SFUT_LiquidityPool &pools[],
    {
       ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
       double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
+      double fvgUnits = (g_unitSize > 0.0) ? ((setup.fvg.zoneHigh - setup.fvg.zoneLow) / g_unitSize) : 0.0;
+      double drPct = (setup.rangeHigh > setup.rangeLow) ? ((fillP - setup.rangeLow) / (setup.rangeHigh - setup.rangeLow) * 100.0) : 50.0;
       PrintFormat("[FUT SB %s OK] %s %.2f %s @ %.2f | SL=%.2f (%.1fu) | TP=%.2f (%.2fR) | Sweep=%s | OB=%d SMT=%d | Ret=%u",
                   (useMarket ? "MKT" : "LIMIT"), (dir > 0 ? "BUY" : "SELL"), lots, _Symbol,
                   fillP, slPrice, slUnits, tpPrice, tpDist / slDist, setup.sweepLabel,
                   (int)setup.fvg.hasOBConfluence, (int)setup.hasSMT, g_trade.ResultRetcode());
+      string featJson = StringFormat(
+         "{\"strategy_family\":\"ICT_Futures_SilverBullet\",\"entry_exec\":\"%s\",\"sweep\":\"%s\",\"sweep_level\":%.*f,"
+         "\"mss_level\":%.*f,\"ob\":%s,\"smt\":%s,\"sl_mode\":\"%s\",\"tp_mode\":\"%s\","
+         "\"fvg_units\":%.2f,\"atr_units\":%.2f,\"dealing_range_pct\":%.1f,\"retest_bars\":%d}",
+         (useMarket ? "MARKET" : "LIMIT"), BotBridge_JsonEscape(setup.sweepLabel),
+         digits, setup.sweepLevel, digits, setup.mssLevel,
+         BotBridge_JsonBool(setup.fvg.hasOBConfluence), BotBridge_JsonBool(setup.hasSMT),
+         EnumToString(InpSLMode), EnumToString(InpTPMode), fvgUnits,
+         (g_unitSize > 0.0 ? atrVal / g_unitSize : 0.0), drPct, (forceMarket ? g_retestBarsWaited : 0));
       BotBridge_LogTradeOpen(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period, tk,
                              (useMarket ? (dir > 0 ? "BUY" : "SELL") : (dir > 0 ? "BUY_LIMIT" : "SELL_LIMIT")),
                              lots, entryPrice, fillP, slPrice, tpPrice, spreadUnits, atrVal,
                              StringFormat("Sweep=%s | OB=%d | SMT=%d | %s",
                                           setup.sweepLabel, (int)setup.fvg.hasOBConfluence,
-                                          (int)setup.hasSMT, InpTradeComment));
+                                          (int)setup.hasSMT, InpTradeComment),
+                             featJson, g_unitSize);
    }
    else
    {
       PrintFormat("[FUT SB ERR] %s %.2f %s @ %.2f | Ret=%u (%s)",
                   (dir > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice,
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
-      BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
-                         (dir > 0 ? "BUY" : "SELL"),
-                         StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
+      BotBridge_LogOrderError(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                              (dir > 0 ? "BUY" : "SELL"),
+                              g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                              entryPrice, lots, slPrice, tpPrice, setup.sweepLabel);
    }
 }
 

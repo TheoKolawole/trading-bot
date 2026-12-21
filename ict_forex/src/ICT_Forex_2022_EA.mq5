@@ -250,6 +250,20 @@ int OnInit()
    BotBridge_SyncControlFromDisk(false);
    BotBridge_Heartbeat(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
                        "ACTIVE", InpTradeComment, ICT_GetCurrentSpreadPips(_Symbol, g_pipSize), 0.0, true);
+   BotBridge_LogLifecycle("EA_STARTED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                          StringFormat("%s | Bias=%s | Entry=%s | Risk=%.2f%%",
+                                       InpTradeComment, EnumToString(InpBiasMode), EnumToString(InpEntryStyle), InpRiskPercent),
+                          StringFormat("{\"comment\":\"%s\",\"entry_style\":\"%s\",\"bias_mode\":\"%s\",\"bias_htf\":\"%s\","
+                                       "\"structure_tf\":\"%s\",\"risk_pct\":%.2f,\"sl_mode\":\"%s\",\"tp_mode\":\"%s\","
+                                       "\"default_rr\":%.2f,\"use_partial\":%s,\"use_be\":%s,\"use_trail\":%s,"
+                                       "\"news_filter\":%s,\"smt\":\"%s\",\"max_trades_day\":%d,\"max_daily_loss_pct\":%.2f}",
+                                       BotBridge_JsonEscape(InpTradeComment), EnumToString(InpEntryStyle),
+                                       EnumToString(InpBiasMode), EnumToString(InpBiasHTF), EnumToString(InpStructureTF),
+                                       InpRiskPercent, EnumToString(InpSLMode), EnumToString(InpTPMode),
+                                       InpDefaultRR, BotBridge_JsonBool(InpUsePartialTP), BotBridge_JsonBool(InpUseBreakEven),
+                                       BotBridge_JsonBool(InpUseATRTrail), BotBridge_JsonBool(InpUseNewsFilter),
+                                       BotBridge_JsonEscape(StringLen(g_smtSymbol) > 0 ? g_smtSymbol : "OFF"),
+                                       InpMaxTradesPerDay, InpMaxDailyLossPct));
 
    PrintFormat("[INIT OK] %s v1.20 | %s %s (Struct=%s, SMT=%s) | Bias=%s(%s) | KZ=%d(Macro=%d) | PD=%d OTE=%d | News=%d(Smart=%d) | Magic=%I64u",
                InpTradeComment, _Symbol, EnumToString(_Period), EnumToString(InpStructureTF),
@@ -270,6 +284,9 @@ void OnDeinit(const int reason)
    ReleaseHandles();
    if(!MQLInfoInteger(MQL_OPTIMIZATION))
       Comment("");
+   BotBridge_LogLifecycle("EA_STOPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                          StringFormat("%s stopped: %s", InpTradeComment, BotBridge_DeinitReasonText(reason)),
+                          StringFormat("{\"deinit_reason\":%d}", reason));
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
 }
 
@@ -507,6 +524,9 @@ void OnNewBar()
       return;
    if(InpMaxConsecLossesDay > 0 && consecLosses >= InpMaxConsecLossesDay)
    {
+      BotBridge_LogRiskGuard(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                             "CONSEC_LOSS_PAUSE", StringFormat("%d/%d", consecLosses, InpMaxConsecLossesDay),
+                             StringFormat("{\"consec_losses\":%d,\"limit\":%d}", consecLosses, InpMaxConsecLossesDay));
       BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
                                   "CONSEC_LOSS_PAUSE", StringFormat("%d/%d", consecLosses, InpMaxConsecLossesDay));
       return;
@@ -517,6 +537,9 @@ void OnNewBar()
    {
       g_dailyHalted = true;
       PrintFormat("[CIRCUIT BREAKER] Daily P&L %.2f%% <= -%.2f%%. Halting entries.", dailyPnLPct, InpMaxDailyLossPct);
+      BotBridge_LogRiskGuard(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                             "DAILY_LOSS_CAP", StringFormat("%.2f%% <= -%.2f%%", dailyPnLPct, InpMaxDailyLossPct),
+                             StringFormat("{\"daily_pnl_pct\":%.2f,\"limit_pct\":%.2f}", dailyPnLPct, InpMaxDailyLossPct));
       BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
                                   "DAILY_LOSS_CAP", StringFormat("%.2f%%", dailyPnLPct));
       return;
@@ -727,16 +750,31 @@ void ProcessRetestConfirmation(const double atrVal, const int currentKZId)
                                 : (g_activeRetest.fvg.zoneLow - c1);
    double maxChase  = MathMin(MathMax(fvgSpan * InpMaxRetestChaseFVG, atrVal * 1.00), atrVal * 1.45);
    if(InpMaxRetestChaseFVG > 0.0 && chaseDist > maxChase)
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"),
+                         StringFormat("RETEST_CHASE_BLOCKED: %.1fp > %.1fp", chaseDist / g_pipSize, maxChase / g_pipSize),
+                         StringFormat("{\"chase_pips\":%.2f,\"max_chase_pips\":%.2f,\"bars_waited\":%d}",
+                                      chaseDist / g_pipSize, maxChase / g_pipSize, g_retestBarsWaited));
       return;
+   }
 
    if(!ICT_CheckRetestDealingRange(dir, c1, g_activeRetest.rangeLow, g_activeRetest.rangeHigh,
                                    InpRequirePremiumDisc))
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), "RETEST_DEALING_RANGE",
+                         StringFormat("{\"close\":%.5f,\"range_low\":%.5f,\"range_high\":%.5f,\"bars_waited\":%d}",
+                                      c1, g_activeRetest.rangeLow, g_activeRetest.rangeHigh, g_retestBarsWaited));
       return;
+   }
 
    string newsEv = "";
    if(g_news.IsNewsBlackout(TimeCurrent(), newsEv))
    {
       PrintFormat("[ICT22 NEWS BLOCK] Retest skipped during %s.", newsEv);
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), "RETEST_NEWS_BLOCKED: " + newsEv);
       if(InpCancelPendingOnNews) g_activeRetest.valid = false;
       return;
    }
@@ -923,11 +961,21 @@ void Submit2022Order(const SICT_Setup &setup, const SICT_LiquidityPool &pools[],
 
    // 5. Lot Sizing & Margin Check
    double lots = ICT_CalculateLotSize(_Symbol, InpLotMode, InpRiskPercent, InpFixedLots, InpMaxLotSize, slDist);
-   if(lots <= 0.0) return;
+   if(lots <= 0.0)
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), StringFormat("LOT_SIZE_ZERO: sl=%.1fp", slPips));
+      return;
+   }
 
    ENUM_ORDER_TYPE marginOrderType = (dir > 0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
    if(!ICT_CheckFreeMargin(marginOrderType, _Symbol, lots, entryPrice, 0.85))
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"),
+                         StringFormat("MARGIN_INSUFFICIENT: lots=%.2f free=%.2f", lots, AccountInfoDouble(ACCOUNT_MARGIN_FREE)));
       return;
+   }
 
    // 6. Submit Order
    bool ok = false;
@@ -950,26 +998,39 @@ void Submit2022Order(const SICT_Setup &setup, const SICT_LiquidityPool &pools[],
       g_lastEntryBarTime = g_lastBarTime;
       ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
       double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
+      double fvgPips = (g_pipSize > 0.0) ? ((setup.fvg.zoneHigh - setup.fvg.zoneLow) / g_pipSize) : 0.0;
+      double drPct = (setup.rangeHigh > setup.rangeLow) ? ((fillP - setup.rangeLow) / (setup.rangeHigh - setup.rangeLow) * 100.0) : 50.0;
       PrintFormat("[ICT22 %s OK] %s %.2f %s @ %.5f | SL=%.5f (%.1fp) | TP=%.5f (%s %.2fR) | Sweep=%s | MSS=%.5f | OB=%d SMT=%d | Ret=%u",
                   (useMarket ? "MKT" : "LIMIT"), (dir > 0 ? "BUY" : "SELL"), lots, _Symbol,
                   fillP, slPrice, slPips, tpPrice, tpTag, tpDist / slDist,
                   setup.sweepLabel, setup.mssLevel, (int)setup.fvg.hasOBConfluence,
                   (int)setup.hasSMT, g_trade.ResultRetcode());
+      string featJson = StringFormat(
+         "{\"strategy_family\":\"ICT_2022\",\"entry_exec\":\"%s\",\"sweep\":\"%s\",\"sweep_level\":%.*f,"
+         "\"mss_level\":%.*f,\"ob\":%s,\"smt\":%s,\"tp_type\":\"%s\",\"sl_mode\":\"%s\","
+         "\"fvg_pips\":%.2f,\"atr_pips\":%.2f,\"dealing_range_pct\":%.1f,\"retest_bars\":%d}",
+         (useMarket ? "MARKET" : "LIMIT"), BotBridge_JsonEscape(setup.sweepLabel),
+         digits, setup.sweepLevel, digits, setup.mssLevel,
+         BotBridge_JsonBool(setup.fvg.hasOBConfluence), BotBridge_JsonBool(setup.hasSMT),
+         tpTag, EnumToString(InpSLMode), fvgPips, (g_pipSize > 0.0 ? atrVal / g_pipSize : 0.0),
+         drPct, (forceMarket ? g_retestBarsWaited : 0));
       BotBridge_LogTradeOpen(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period, tk,
                              (useMarket ? (dir > 0 ? "BUY" : "SELL") : (dir > 0 ? "BUY_LIMIT" : "SELL_LIMIT")),
                              lots, entryPrice, fillP, slPrice, tpPrice, spreadPips, atrVal,
                              StringFormat("Sweep=%s | TP=%s | OB=%d | SMT=%d | %s",
                                           setup.sweepLabel, tpTag, (int)setup.fvg.hasOBConfluence,
-                                          (int)setup.hasSMT, InpTradeComment));
+                                          (int)setup.hasSMT, InpTradeComment),
+                             featJson, g_pipSize);
    }
    else
    {
       PrintFormat("[ICT22 ORDER ERR] %s %.2f %s @ %.5f | Ret=%u (%s)",
                   (dir > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice,
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
-      BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
-                         (dir > 0 ? "BUY" : "SELL"),
-                         StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
+      BotBridge_LogOrderError(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                              (dir > 0 ? "BUY" : "SELL"),
+                              g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                              entryPrice, lots, slPrice, tpPrice, setup.sweepLabel);
    }
 }
 
