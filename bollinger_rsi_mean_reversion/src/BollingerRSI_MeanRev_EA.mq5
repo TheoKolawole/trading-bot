@@ -10,6 +10,7 @@
 #property description "reversion exit, max-bar Time-Stop, and demo-first safety lock."
 
 #include <Trade\Trade.mqh>
+#include <BotBridge\BotBridge.mqh>
 
 //+------------------------------------------------------------------+
 //| Enumerations                                                     |
@@ -199,6 +200,9 @@ int OnInit()
                InpTradeComment, _Symbol, EnumToString(_Period),
                InpBBPeriod, InpBBDeviation, InpRSIPeriod, InpRSIOversold, InpRSIOverbought,
                InpMaxADX, EnumToString(InpTPMode), InpMagicNumber);
+   BotBridge_SyncControlFromDisk(false);
+   BotBridge_Heartbeat(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                       "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
 
    return(INIT_SUCCEEDED);
 }
@@ -274,6 +278,11 @@ void OnTick()
          UpdateChartHUD();
       }
    }
+
+   if(BotBridge_IsLiveRuntime())
+      BotBridge_Heartbeat(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                          (g_dailyHalted ? "HALTED" : (inRollover ? "ROLLOVER" : (IsWithinSessionWindow() ? "ACTIVE" : "OFF_SESSION"))),
+                          InpTradeComment, GetCurrentSpreadPips(), g_lastATR);
 }
 
 //+------------------------------------------------------------------+
@@ -388,6 +397,12 @@ void OnNewBar(const datetime currentBarTime, const bool inRollover)
    // 2. Do not open new trades during rollover, off-session, or when already holding a position
    if(inRollover || CountSymbolPositions() > 0)
       return;
+   if(BotBridge_IsPaused(InpMagicNumber))
+   {
+      if(IsWithinSessionWindow())
+         BotBridge_LogSkipOncePerBar(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period, "PAUSED_BY_DASHBOARD", InpTradeComment);
+      return;
+   }
    if(InpMaxPortfolioPositions > 0 && CountPortfolioPositions() >= InpMaxPortfolioPositions)
       return;
    if(!IsWithinSessionWindow())
@@ -649,14 +664,22 @@ bool ExecuteMeanRevOrder(const int signal, const double lots, const double entry
 
    if(ok)
    {
+      ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
+      double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
       PrintFormat("[MEANREV OK] %s %.2f %s @ %.5f | SL=%.5f | HardTP=%.5f | MidBand=%.5f",
-                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice, sl, tp, g_liveMidBand);
+                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, sl, tp, g_liveMidBand);
+      BotBridge_LogTradeOpen(InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period, tk,
+                             (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, sl, tp,
+                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment);
       return(true);
    }
 
    PrintFormat("[MEANREV FAIL] %s %.2f %s | Retcode=%u (%s)",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "BollingerRSI_MeanRev_EA", _Symbol, _Period,
+                      (signal > 0 ? "BUY" : "SELL"),
+                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
    return(false);
 }
 
@@ -876,9 +899,10 @@ void UpdateChartHUD()
    double dailyPnLPct = 0.0;
    IsDailyLossLimitHit(dailyPnLPct);
 
-   string stateTag = g_dailyHalted ? "[HALTED]"
-                     : (IsInRolloverBlackout() ? "[ROLLOVER-PAUSE]"
-                        : (IsWithinSessionWindow() ? "[ACTIVE]" : "[OFF-SESSION]"));
+   string stateTag = BotBridge_IsPaused(InpMagicNumber) ? "[PAUSED BY DASHBOARD]"
+                     : (g_dailyHalted ? "[HALTED]"
+                        : (IsInRolloverBlackout() ? "[ROLLOVER-PAUSE]"
+                           : (IsWithinSessionWindow() ? "[ACTIVE]" : "[OFF-SESSION]")));
 
    string accType = (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL) ? "LIVE" : "DEMO/TEST";
    string hud = StringFormat(

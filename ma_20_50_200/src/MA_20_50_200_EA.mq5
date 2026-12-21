@@ -9,6 +9,7 @@
 #property description "entries, ADX trend-strength filter, ATR/fixed SL & TP, ATR-scaled trailing, and risk guards."
 
 #include <Trade\Trade.mqh>
+#include <BotBridge\BotBridge.mqh>
 
 //+------------------------------------------------------------------+
 //| Enumerations                                                     |
@@ -201,6 +202,9 @@ int OnInit()
 
    // Record current bar time so attaching mid-bar does not trigger on stale bar [1]
    g_lastBarTime = iTime(_Symbol, _Period, 0);
+   BotBridge_SyncControlFromDisk(false);
+   BotBridge_Heartbeat(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                       "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
 
    PrintFormat("[INIT OK] %s v1.10 on %s (%s) | Mode=%s | ADX=%s(>=%.1f) | SL/TP=%s | Trail=%s | PipSize=%.5f | Magic=%I64u",
                InpTradeComment, _Symbol, EnumToString(_Period),
@@ -272,6 +276,11 @@ void OnTick()
          UpdateChartHUD();
       }
    }
+
+   if(BotBridge_IsLiveRuntime())
+      BotBridge_Heartbeat(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                          (g_dailyHalted ? "HALTED" : "ACTIVE"), InpTradeComment,
+                          GetCurrentSpreadPips(), g_lastATR);
 }
 
 //+------------------------------------------------------------------+
@@ -284,6 +293,12 @@ void OnNewBar()
       return;
 
    g_lastATR = atr[1];
+
+   if(BotBridge_IsPaused(InpMagicNumber))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, "PAUSED_BY_DASHBOARD", InpTradeComment);
+      return;
+   }
 
    double open1  = iOpen(_Symbol, _Period, 1);
    double high1  = iHigh(_Symbol, _Period, 1);
@@ -507,15 +522,23 @@ bool ExecuteEntry(const int signal, const double lots, const double slDist, cons
 
    if(ok)
    {
+      ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
+      double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
       PrintFormat("[ORDER OK] %s %.2f %s @ %.5f | SL=%.5f | TP=%.5f | Retcode=%u (%s)",
-                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice, slPrice, tpPrice,
+                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, slPrice, tpPrice,
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+      BotBridge_LogTradeOpen(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, tk,
+                             (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, slPrice, tpPrice,
+                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment);
       return(true);
    }
 
    PrintFormat("[ORDER FAILED] %s %.2f %s | Retcode=%u (%s) | LastError=%d",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError());
+   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
+                      (signal > 0 ? "BUY" : "SELL"),
+                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
    return(false);
 }
 
@@ -841,7 +864,7 @@ void UpdateChartHUD()
       InpFastPeriod, InpSlowPeriod, InpTrendPeriod, fast[1], slow[1], trend[1],
       InpATRPeriod, (g_pipSize > 0.0 ? atr[1] / g_pipSize : 0.0),
       InpADXPeriod, adx[1], InpMinADX, GetCurrentSpreadPips(),
-      CountOwnPositions(), dailyPnLPct, (g_dailyHalted ? "[HALTED]" : "[ACTIVE]")
+      CountOwnPositions(), dailyPnLPct, (BotBridge_IsPaused(InpMagicNumber) ? "[PAUSED BY DASHBOARD]" : (g_dailyHalted ? "[HALTED]" : "[ACTIVE]"))
    );
    Comment(hud);
 }

@@ -92,9 +92,9 @@ cd /opt/trading-bot
 # Strip accidental CRLF from shell scripts & ensure executable bits
 sed -i 's/\r$//' docker/start.sh scripts/*.sh
 chmod +x docker/start.sh scripts/*.sh
-# Verify all 6 strategy suites & 9 EAs exist
-find . -maxdepth 3 -name "*.mq5" | sort | wc -l    # MUST equal 9
-find . -maxdepth 3 -name "*.set" | sort | wc -l    # MUST equal 29
+# Verify all 6 strategy suites + bridge (10 EAs, 30 presets) exist
+find . -maxdepth 3 -name "*.mq5" | sort | wc -l    # MUST equal 10
+find . -maxdepth 3 -name "*.set" | sort | wc -l    # MUST equal 30
 ```
 
 ---
@@ -198,7 +198,8 @@ Assert:
   7. `ICT_Forex_2022_EA.ex5` (`Magic 620200`)
   8. `ICT_Futures_SilverBullet_EA.ex5` (`Magic 630200`)
   9. `ICT_Futures_2022_EA.ex5` (`Magic 640200`)
-- **29 `.set` files** in `MQL5/Presets/` and all **29** copied to `MQL5/Profiles/Tester/`.
+  10. `Dashboard_Bridge_EA.ex5` (`Magic 900001` — connects MT5 to `trading-bot-dashboard`)
+- **30 `.set` files** in `MQL5/Presets/` and all **30** copied to `MQL5/Profiles/Tester/`.
 - Zero compiler errors and zero compiler warnings in MetaEditor logs.
 
 ---

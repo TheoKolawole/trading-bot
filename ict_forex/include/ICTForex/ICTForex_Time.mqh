@@ -1,7 +1,8 @@
 //+------------------------------------------------------------------+
-//|                                                     ICTForex_Time.mqh |
+//|                                                ICTForex_Time.mqh |
 //|     Exact Broker -> UTC -> America/New_York (EST/EDT) Time Engine|
-//|        Silver Bullet Windows, ICT Killzones & NY Midnight Open   |
+//|   Silver Bullet Windows, ICT Killzones, ICT Macros, NY Midnight  |
+//|       Open & True 17:00-NY Trading Day Session/PDH/PDL Logic     |
 //+------------------------------------------------------------------+
 #ifndef __ICT_TIME_MQH__
 #define __ICT_TIME_MQH__
@@ -159,7 +160,7 @@ datetime ICT_BrokerToNY(const datetime brokerTime, const SICT_TimeConfig &cfg)
 }
 
 //+------------------------------------------------------------------+
-//| Helpers on New York MqlDateTime                                  |
+//| Helpers on New York MqlDateTime & 17:00-NY Trading Day Key       |
 //+------------------------------------------------------------------+
 int ICT_NYMinutesOfDay(const MqlDateTime &ny)
 {
@@ -169,6 +170,16 @@ int ICT_NYMinutesOfDay(const MqlDateTime &ny)
 int ICT_NYDayKey(const MqlDateTime &ny)
 {
    return(ny.year * 10000 + ny.mon * 100 + ny.day);
+}
+
+// Institutional Forex/CME Trading Day runs 17:00 NY -> 17:00 NY.
+// Shifting NY time forward by +7 hours maps [Sun 17:00 NY .. Mon 16:59 NY] cleanly to Monday's YYYYMMDD key.
+int ICT_NYTradingDayKey(const datetime brokerTime, const SICT_TimeConfig &cfg)
+{
+   datetime nyShifted = ICT_BrokerToNY(brokerTime, cfg) + (datetime)(7 * 3600);
+   MqlDateTime dt;
+   TimeToStruct(nyShifted, dt);
+   return(dt.year * 10000 + dt.mon * 100 + dt.day);
 }
 
 bool ICT_IsTimeInRangeMin(const int mins, const int startMin, const int endMin)
@@ -239,6 +250,29 @@ string ICT_KillzoneName(const int kzId)
 }
 
 //+------------------------------------------------------------------+
+//| Authentic ICT Algorithmic Macro Windows (America/New_York)       |
+//| London Macros: 02:33-03:00 & 04:03-04:30 NY                      |
+//| NY AM Macros:  07:50-08:10, 08:50-09:10, 09:50-10:10, 10:50-11:10|
+//| NY PM Macros:  13:10-13:40 & 15:15-15:45 NY                      |
+//+------------------------------------------------------------------+
+bool ICT_IsInMacroWindow(const MqlDateTime &ny)
+{
+   int m = ICT_NYMinutesOfDay(ny);
+   // London Macros (+ Silver Bullet core overlap 03:00-03:30)
+   if(m >= (2 * 60 + 30) && m <= (3 * 60 + 30)) return(true);
+   if(m >= (4 * 60)      && m <= (4 * 60 + 30)) return(true);
+   // NY AM Macros (xx:50 .. xx:10 around 08:00, 09:00, 10:00, 11:00)
+   if(m >= (7 * 60 + 50)  && m <= (8 * 60 + 15))  return(true);
+   if(m >= (8 * 60 + 50)  && m <= (9 * 60 + 15))  return(true);
+   if(m >= (9 * 60 + 50)  && m <= (10 * 60 + 30)) return(true);
+   if(m >= (10 * 60 + 50) && m <= (11 * 60 + 10)) return(true);
+   // NY PM Macros
+   if(m >= (13 * 60 + 10) && m <= (13 * 60 + 45)) return(true);
+   if(m >= (15 * 60 + 10) && m <= (15 * 60 + 45)) return(true);
+   return(false);
+}
+
+//+------------------------------------------------------------------+
 //| Compute NY Midnight Open (00:00 NY) on the current NY day        |
 //| Strictly scans closed bars only (zero lookahead)                 |
 //+------------------------------------------------------------------+
@@ -275,19 +309,92 @@ double ICT_GetNYMidnightOpen(const string symbol, const ENUM_TIMEFRAMES tf,
 }
 
 //+------------------------------------------------------------------+
+//| Compute True Previous NY Trading Day High/Low (17:00 NY Close)   |
+//| Eliminates GMT+0 Sunday D1 mini-bar corruption on Mondays        |
+//+------------------------------------------------------------------+
+bool ICT_GetPreviousNYTradingDayHL(const string symbol,
+                                   const datetime currentBrokerTime, const SICT_TimeConfig &cfg,
+                                   double &outPDH, double &outPDL, datetime &outEndBrokerTime)
+{
+   outPDH = 0.0;
+   outPDL = 0.0;
+   outEndBrokerTime = 0;
+
+   int curTDKey  = ICT_NYTradingDayKey(currentBrokerTime, cfg);
+   int prevTDKey = 0;
+   int h1Bars    = Bars(symbol, PERIOD_H1);
+
+   if(h1Bars >= 30)
+   {
+      int maxScan = MathMin(h1Bars - 2, 160);
+      int count   = 0;
+      for(int i = 1; i <= maxScan; i++)
+      {
+         datetime bt = iTime(symbol, PERIOD_H1, i);
+         if(bt == 0) break;
+         int tdKey = ICT_NYTradingDayKey(bt, cfg);
+         if(tdKey == curTDKey)
+            continue;
+
+         if(prevTDKey == 0)
+         {
+            prevTDKey        = tdKey;
+            outPDH           = iHigh(symbol, PERIOD_H1, i);
+            outPDL           = iLow(symbol,  PERIOD_H1, i);
+            outEndBrokerTime = bt + 3600;
+            count            = 1;
+         }
+         else if(tdKey == prevTDKey)
+         {
+            double h = iHigh(symbol, PERIOD_H1, i);
+            double l = iLow(symbol,  PERIOD_H1, i);
+            if(h > outPDH) outPDH = h;
+            if(l < outPDL) outPDL = l;
+            count++;
+         }
+         else
+         {
+            break;
+         }
+      }
+      if(count >= 4 && outPDH > outPDL)
+         return(true);
+   }
+
+   // Fallback: PERIOD_D1 skipping Sunday mini-bars (day_of_week == 0)
+   int d1Bars = Bars(symbol, PERIOD_D1);
+   for(int d = 1; d <= MathMin(d1Bars - 2, 5); d++)
+   {
+      datetime dt = iTime(symbol, PERIOD_D1, d);
+      if(dt == 0) break;
+      MqlDateTime mdt;
+      TimeToStruct(dt, mdt);
+      if(mdt.day_of_week == 0) continue; // Skip GMT+0 Sunday candle
+      outPDH = iHigh(symbol, PERIOD_D1, d);
+      outPDL = iLow(symbol,  PERIOD_D1, d);
+      outEndBrokerTime = iTime(symbol, PERIOD_D1, d - 1);
+      if(outEndBrokerTime == 0) outEndBrokerTime = dt + 86400;
+      return(outPDH > outPDL);
+   }
+   return(false);
+}
+
+//+------------------------------------------------------------------+
 //| Extract Completed Session High/Low in NY Time (e.g., Asian 20-00)|
-//| Returns true if at least 2 closed bars were found in that session|
+//| If requireSameNYTradingDay=true, rejects stale yesterday pools   |
 //+------------------------------------------------------------------+
 bool ICT_GetCompletedNYSessionRange(const string symbol, const ENUM_TIMEFRAMES tf,
                                     const datetime currentBrokerTime, const SICT_TimeConfig &cfg,
                                     const int startMinNY, const int endMinNY,
-                                    double &outHigh, double &outLow, datetime &outEndBrokerTime)
+                                    double &outHigh, double &outLow, datetime &outEndBrokerTime,
+                                    const bool requireSameNYTradingDay = true)
 {
    outHigh = 0.0;
    outLow  = 0.0;
    outEndBrokerTime = 0;
 
-   int maxBars = MathMin(Bars(symbol, tf) - 2, 2000);
+   int curTDKey = ICT_NYTradingDayKey(currentBrokerTime, cfg);
+   int maxBars  = MathMin(Bars(symbol, tf) - 2, 2000);
    bool inTargetSession = false;
    bool skippedActive   = false;
    int  barCount        = 0;
@@ -297,12 +404,15 @@ bool ICT_GetCompletedNYSessionRange(const string symbol, const ENUM_TIMEFRAMES t
       datetime bt = iTime(symbol, tf, i);
       if(bt == 0) break;
 
+      if(requireSameNYTradingDay && !inTargetSession && ICT_NYTradingDayKey(bt, cfg) < curTDKey)
+         break;
+
       MqlDateTime ny;
       TimeToStruct(ICT_BrokerToNY(bt, cfg), ny);
       int m = ICT_NYMinutesOfDay(ny);
       bool inside = ICT_IsTimeInRangeMin(m, startMinNY, endMinNY);
 
-      // If bar [1] is STILL inside the session, skip the incomplete active session so we grab the most recent COMPLETED one
+      // If bar [1] is STILL inside the session, skip the incomplete active session
       if(i == 1 && inside)
       {
          skippedActive = true;
@@ -313,10 +423,15 @@ bool ICT_GetCompletedNYSessionRange(const string symbol, const ENUM_TIMEFRAMES t
       {
          if(inside) continue;
          skippedActive = false;
+         if(requireSameNYTradingDay && ICT_NYTradingDayKey(bt, cfg) < curTDKey)
+            break;
       }
 
       if(inside)
       {
+         if(requireSameNYTradingDay && ICT_NYTradingDayKey(bt, cfg) != curTDKey)
+            break;
+
          double h = iHigh(symbol, tf, i);
          double l = iLow(symbol, tf, i);
          if(!inTargetSession)

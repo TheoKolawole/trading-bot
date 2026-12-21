@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
 //|                                              ICTFutures_Risk.mqh |
 //|   Futures / Index CFD Unit System (Handles/Ticks), Dynamic Risk  |
-//|   Sizing, Partial TP, R-Based BE, EOD Flatten & Circuit Breakers |
+//|   Sizing, Persistent 1R Partial TP/BE/Trail, EOD Flatten & Guards|
 //+------------------------------------------------------------------+
 #ifndef __ICT_FUTURES_RISK_MQH__
 #define __ICT_FUTURES_RISK_MQH__
@@ -10,7 +10,7 @@
 #include <ICTFutures\ICTFutures_Structure.mqh>
 
 //+------------------------------------------------------------------+
-//| Futures-Specific Enums                                           |
+//| Futures-Specific Enums (100% Backward-Compatible IDs)            |
 //+------------------------------------------------------------------+
 enum ENUM_FUT_UNIT_MODE
 {
@@ -27,7 +27,7 @@ enum ENUM_FUT_LOT_MODE
 enum ENUM_FUT_ENTRY_STYLE
 {
    FUT_ENTRY_LIMIT_ORDER  = 0, // Pending Limit Order into FVG
-   FUT_ENTRY_RETEST_CLOSE = 1  // Market Order on Confirmed Closed-Bar Retest (Recommended)
+   FUT_ENTRY_RETEST_CLOSE = 1  // Market Order on Confirmed Capped Closed-Bar Retest (Recommended)
 };
 
 enum ENUM_FUT_FVG_PRICE
@@ -47,17 +47,32 @@ enum ENUM_FUT_SL_MODE
 enum ENUM_FUT_TP_MODE
 {
    FUT_TP_FIXED_RR           = 0, // Fixed R:R Multiple
-   FUT_TP_OPPOSING_LIQUIDITY = 1  // Opposing Liquidity Pool (Fallback to Fixed R:R)
+   FUT_TP_OPPOSING_LIQUIDITY = 1  // Unswept Opposing Liquidity Pool (Fallback to Fixed R:R)
 };
 
 enum ENUM_FUT_BIAS_MODE
 {
-   FUT_BIAS_NONE          = 0, // Neutral (Both Directions on Sweep + MSS)
-   FUT_BIAS_HTF_EMA       = 1, // Higher-Timeframe 20/50 EMA Trend Bias
-   FUT_BIAS_NY_MIDNIGHT   = 2, // NY 00:00 Midnight Open (Buy Below / Sell Above)
-   FUT_BIAS_NY_0830_OPEN  = 3, // NY 08:30 Macro Open (Buy Below / Sell Above)
-   FUT_BIAS_NY_0930_OPEN  = 4, // NY 09:30 RTH Equity Open (Buy Below / Sell Above)
-   FUT_BIAS_HTF_AND_0830  = 5  // Both HTF EMA Trend & NY 08:30 Open Alignment
+   FUT_BIAS_NONE            = 0, // Neutral (Both Directions on Sweep + MSS)
+   FUT_BIAS_HTF_EMA         = 1, // Higher-Timeframe 20/50 EMA Trend Bias
+   FUT_BIAS_NY_MIDNIGHT     = 2, // NY 00:00 Midnight Open (Buy Below / Sell Above)
+   FUT_BIAS_NY_0830_OPEN    = 3, // NY 08:30 Macro Open (Buy Below / Sell Above)
+   FUT_BIAS_NY_0930_OPEN    = 4, // NY 09:30 RTH Equity Open (Buy Below / Sell Above)
+   FUT_BIAS_HTF_AND_0830    = 5, // Both HTF EMA Trend & NY 08:30 Open Alignment
+   FUT_BIAS_HTF_STRUCTURE   = 6, // Authentic ICT HTF Market Structure & IRL<->ERL Flow
+   FUT_BIAS_STRUCT_AND_0830 = 7  // Both ICT HTF Structure & NY 08:30 Open Alignment
+};
+
+enum ENUM_FUT_SMT_MODE
+{
+   FUT_SMT_OFF           = 0, // Disabled (Recommended on low-RAM VPS Strategy Tester)
+   FUT_SMT_LIVE_TAG      = 1, // Tag Index SMT on Live/Demo HUD & Bridge (0 Tester Overhead)
+   FUT_SMT_STRICT_FILTER = 2  // Require Cross-Index SMT Divergence (USTEC <-> US500)
+};
+
+struct SFUT_PositionRiskMemo
+{
+   ulong  ticket;
+   double initialOneR;
 };
 
 //+------------------------------------------------------------------+
@@ -71,7 +86,6 @@ double FUT_GetUnitSize(const string symbol, const ENUM_FUT_UNIT_MODE mode)
       if(ts > 0.0) return(ts);
       return(SymbolInfoDouble(symbol, SYMBOL_POINT));
    }
-   // 1.00 index handle / $1.00 gold dollar move
    return(1.0);
 }
 
@@ -383,7 +397,8 @@ void FUT_GetDailySymbolStats(const string symbol, const ulong magic,
 }
 
 //+------------------------------------------------------------------+
-//| Open Position Management (Partial TP, Break-Even, ATR Trailing)  |
+//| Open Position Management (Persistent Initial-1R Memo +           |
+//| Partial TP, Break-Even & ATR Trailing)                           |
 //+------------------------------------------------------------------+
 bool FUT_WasPartialDone(const ulong &doneTickets[], const ulong ticket)
 {
@@ -404,6 +419,47 @@ void FUT_MarkPartialDone(ulong &doneTickets[], const ulong ticket)
    }
    ArrayResize(doneTickets, n + 1);
    doneTickets[n] = ticket;
+}
+
+double FUT_ResolveInitialOneR(const ulong ticket, const long posType,
+                              const double openPrice, const double currentSL,
+                              const double currentTP, const double atrVal)
+{
+   static SFUT_PositionRiskMemo s_memos[];
+   int n = ArraySize(s_memos);
+
+   for(int i = 0; i < n; i++)
+   {
+      if(s_memos[i].ticket == ticket && s_memos[i].initialOneR > 0.0)
+         return(s_memos[i].initialOneR);
+   }
+
+   double oneR = 0.0;
+   if(posType == POSITION_TYPE_BUY && currentSL > 0.0 && currentSL < openPrice)
+      oneR = openPrice - currentSL;
+   else if(posType == POSITION_TYPE_SELL && currentSL > openPrice)
+      oneR = currentSL - openPrice;
+   else if(currentTP > 0.0 && MathAbs(currentTP - openPrice) > 0.0)
+      oneR = MathAbs(currentTP - openPrice) / 2.2;
+   else if(atrVal > 0.0)
+      oneR = atrVal * 1.5;
+
+   if(oneR > 0.0)
+   {
+      if(n >= 64)
+      {
+         for(int i = 0; i < n - 1; i++) s_memos[i] = s_memos[i + 1];
+         s_memos[n - 1].ticket      = ticket;
+         s_memos[n - 1].initialOneR = oneR;
+      }
+      else
+      {
+         ArrayResize(s_memos, n + 1);
+         s_memos[n].ticket      = ticket;
+         s_memos[n].initialOneR = oneR;
+      }
+   }
+   return(oneR);
 }
 
 void FUT_ManageOpenPositions(CTrade &trade, const string symbol, const ulong magic,
@@ -441,14 +497,7 @@ void FUT_ManageOpenPositions(CTrade &trade, const string symbol, const ulong mag
       double currentTP = PositionGetDouble(POSITION_TP);
       double volume    = PositionGetDouble(POSITION_VOLUME);
 
-      double oneR = 0.0;
-      if(posType == POSITION_TYPE_BUY && currentSL > 0.0 && currentSL < openPrice)
-         oneR = openPrice - currentSL;
-      else if(posType == POSITION_TYPE_SELL && currentSL > openPrice)
-         oneR = currentSL - openPrice;
-      else if(atrVal > 0.0)
-         oneR = atrVal * 1.5;
-
+      double oneR = FUT_ResolveInitialOneR(ticket, posType, openPrice, currentSL, currentTP, atrVal);
       if(oneR <= 0.0) continue;
 
       double profitDist = (posType == POSITION_TYPE_BUY) ? (bid - openPrice) : (openPrice - ask);

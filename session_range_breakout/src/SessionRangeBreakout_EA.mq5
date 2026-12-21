@@ -10,6 +10,7 @@
 #property description "with partial TP, ATR/box SL & TP, end-of-day flat protection, and demo-first safety lock."
 
 #include <Trade\Trade.mqh>
+#include <BotBridge\BotBridge.mqh>
 
 //+------------------------------------------------------------------+
 //| Enumerations                                                     |
@@ -235,6 +236,9 @@ int OnInit()
                InpTradeComment, _Symbol, EnumToString(_Period),
                InpRangeStartHour, InpRangeStartMin, InpRangeEndHour, InpRangeEndMin,
                InpTradeCutoffHour, InpTradeCutoffMin, EnumToString(InpExecMode), InpMagicNumber);
+   BotBridge_SyncControlFromDisk(false);
+   BotBridge_Heartbeat(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period,
+                       "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
 
    return(INIT_SUCCEEDED);
 }
@@ -310,7 +314,7 @@ void OnTick()
    ManageOpenPositions();
 
    // 5. Place OCO pending orders promptly once box completes (if SRB_EXEC_OCO_STOPS)
-   if(InpExecMode == SRB_EXEC_OCO_STOPS && g_box.computed && g_box.valid && !g_box.ocoPlaced)
+   if(InpExecMode == SRB_EXEC_OCO_STOPS && g_box.computed && g_box.valid && !g_box.ocoPlaced && !BotBridge_IsPaused(InpMagicNumber))
    {
       if(nowServer >= g_box.rangeEnd && nowServer < g_box.cutoffTime)
          TryPlaceOCOBracket(nowServer);
@@ -343,6 +347,11 @@ void OnTick()
          UpdateChartHUD(nowServer);
       }
    }
+
+   if(BotBridge_IsLiveRuntime())
+      BotBridge_Heartbeat(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period,
+                          (g_dailyHalted ? "HALTED" : "ACTIVE"), InpTradeComment,
+                          GetCurrentSpreadPips(), g_lastATR);
 }
 
 //+------------------------------------------------------------------+
@@ -464,6 +473,12 @@ void OnNewBar(const datetime nowServer)
    if(!g_box.computed || !g_box.valid)
       return;
 
+   if(BotBridge_IsPaused(InpMagicNumber))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period, "PAUSED_BY_DASHBOARD", InpTradeComment);
+      return;
+   }
+
    // Signal bar [1] must have opened at or after rangeEnd, and current time must be before cutoff
    datetime bar1Time = iTime(_Symbol, _Period, 1);
    if(bar1Time < g_box.rangeEnd || nowServer >= g_box.cutoffTime)
@@ -584,6 +599,9 @@ void TryPlaceOCOBracket(const datetime nowServer)
             if(g_trade.BuyStop(lots, buyTrigger, _Symbol, sl, tp, ORDER_TIME_GTC, 0, InpTradeComment))
             {
                PrintFormat("[OCO BUYSTOP] %.2f %s @ %.5f | SL=%.5f | TP=%.5f", lots, _Symbol, buyTrigger, sl, tp);
+               BotBridge_LogTradeOpen(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period,
+                                      g_trade.ResultOrder(), "BUY_STOP", lots, buyTrigger, buyTrigger, sl, tp,
+                                      GetCurrentSpreadPips(), atrBuf[1], "OCO_" + InpTradeComment);
                anyPlaced = true;
             }
          }
@@ -604,6 +622,9 @@ void TryPlaceOCOBracket(const datetime nowServer)
             if(g_trade.SellStop(lots, sellTrigger, _Symbol, sl, tp, ORDER_TIME_GTC, 0, InpTradeComment))
             {
                PrintFormat("[OCO SELLSTOP] %.2f %s @ %.5f | SL=%.5f | TP=%.5f", lots, _Symbol, sellTrigger, sl, tp);
+               BotBridge_LogTradeOpen(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period,
+                                      g_trade.ResultOrder(), "SELL_STOP", lots, sellTrigger, sellTrigger, sl, tp,
+                                      GetCurrentSpreadPips(), atrBuf[1], "OCO_" + InpTradeComment);
                anyPlaced = true;
             }
          }
@@ -786,14 +807,22 @@ bool ExecuteMarketBreakout(const int signal, const double lots, const double ent
 
    if(ok)
    {
+      ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
+      double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
       PrintFormat("[BREAKOUT OK] %s %.2f %s @ %.5f | SL=%.5f | TP=%.5f | Box=[%.5f..%.5f]",
-                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice, sl, tp, g_box.low, g_box.high);
+                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, sl, tp, g_box.low, g_box.high);
+      BotBridge_LogTradeOpen(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period, tk,
+                             (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, sl, tp,
+                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment);
       return(true);
    }
 
    PrintFormat("[BREAKOUT FAIL] %s %.2f %s | Retcode=%u (%s)",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period,
+                      (signal > 0 ? "BUY" : "SELL"),
+                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
    return(false);
 }
 
@@ -1191,7 +1220,7 @@ void UpdateChartHUD(const datetime nowServer)
       InpRangeStartHour, InpRangeStartMin, InpRangeEndHour, InpRangeEndMin, boxInfo,
       GetCurrentSpreadPips(), GetTradesToday(), InpMaxTradesPerDay, CountPendingOrders(), CountSymbolPositions(),
       TimeToString(nowServer, TIME_DATE | TIME_MINUTES), dailyPnLPct,
-      (g_dailyHalted ? "[HALTED]" : "[ACTIVE]")
+      (BotBridge_IsPaused(InpMagicNumber) ? "[PAUSED BY DASHBOARD]" : (g_dailyHalted ? "[HALTED]" : "[ACTIVE]"))
    );
    Comment(hud);
 }

@@ -10,6 +10,7 @@
 #property description "spread-to-SL guard, volatility filter, daily trade/loss caps, and demo-first safety lock."
 
 #include <Trade\Trade.mqh>
+#include <BotBridge\BotBridge.mqh>
 
 //+------------------------------------------------------------------+
 //| Enumerations                                                     |
@@ -236,6 +237,9 @@ int OnInit()
    }
 
    g_lastBarTime = iTime(_Symbol, _Period, 0);
+   BotBridge_SyncControlFromDisk(false);
+   BotBridge_Heartbeat(InpMagicNumber, "MTF_TrendPullback_EA", _Symbol, _Period,
+                       "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
 
    PrintFormat("[INIT OK] %s v1.00 | %s | HTF=%s(%d/%d/%d ADX>=%.0f) -> LTF=%s(%s) | MaxTrades/Day=%d | Magic=%I64u",
                InpTradeComment, _Symbol, EnumToString(InpTrendTF),
@@ -316,6 +320,11 @@ void OnTick()
          UpdateChartHUD();
       }
    }
+
+   if(BotBridge_IsLiveRuntime())
+      BotBridge_Heartbeat(InpMagicNumber, "MTF_TrendPullback_EA", _Symbol, _Period,
+                          (g_dailyHalted ? "HALTED" : (IsWithinTradingWindow() ? "ACTIVE" : "OFF_SESSION")),
+                          InpTradeComment, GetCurrentSpreadPips(), g_lastATR);
 }
 
 //+------------------------------------------------------------------+
@@ -323,6 +332,13 @@ void OnTick()
 //+------------------------------------------------------------------+
 void OnNewLTFBar()
 {
+   if(BotBridge_IsPaused(InpMagicNumber))
+   {
+      if(IsWithinTradingWindow())
+         BotBridge_LogSkipOncePerBar(InpMagicNumber, "MTF_TrendPullback_EA", _Symbol, _Period, "PAUSED_BY_DASHBOARD", InpTradeComment);
+      return;
+   }
+
    // 1. Position limits: 1 per symbol + optional portfolio cap across all symbols
    if(CountSymbolPositions() > 0)
       return;
@@ -604,15 +620,23 @@ bool ExecuteEntry(const int signal, const double lots, const double slDist, cons
 
    if(ok)
    {
+      ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
+      double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
       PrintFormat("[ORDER OK] %s %.2f %s @ %.5f | SL=%.5f | TP=%.5f | Retcode=%u (%s)",
-                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice, slPrice, tpPrice,
+                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, slPrice, tpPrice,
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+      BotBridge_LogTradeOpen(InpMagicNumber, "MTF_TrendPullback_EA", _Symbol, _Period, tk,
+                             (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, slPrice, tpPrice,
+                             GetCurrentSpreadPips(), g_lastATR, InpTradeComment);
       return(true);
    }
 
    PrintFormat("[ORDER FAILED] %s %.2f %s | Retcode=%u (%s) | LastError=%d",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError());
+   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "MTF_TrendPullback_EA", _Symbol, _Period,
+                      (signal > 0 ? "BUY" : "SELL"),
+                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
    return(false);
 }
 
@@ -983,7 +1007,7 @@ void UpdateChartHUD()
       (g_pipSize > 0.0 ? ltfATR[1] / g_pipSize : 0.0),
       GetCurrentSpreadPips(), tradesToday, InpMaxTradesPerDay, consecLosses, InpMaxConsecLossesDay,
       CountSymbolPositions(), CountPortfolioPositions(), dailyPnLPct,
-      (g_dailyHalted ? "[HALTED]" : (IsWithinTradingWindow() ? "[ACTIVE]" : "[OFF-SESSION]"))
+      (BotBridge_IsPaused(InpMagicNumber) ? "[PAUSED BY DASHBOARD]" : (g_dailyHalted ? "[HALTED]" : (IsWithinTradingWindow() ? "[ACTIVE]" : "[OFF-SESSION]")))
    );
    Comment(hud);
 }

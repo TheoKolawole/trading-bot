@@ -1,0 +1,12 @@
+; Dashboard_Bridge_EA Default Preset (Attach to ANY 1 open chart to connect MT5 <-> Web Dashboard)
+InpTimerMs=250
+InpStateIntervalSec=1
+InpHistoryDays=365
+InpWatchlistCSV=EURUSDm,GBPUSDm,USDJPYm,USTECm,US500m,XAUUSDm
+InpAllowLiveTrading=false
+InpMaxManualLots=2.0
+InpMaxManualRiskPct=2.0
+InpMaxSlippagePoints=30
+InpMagicNumber=900001
+InpDefaultComment=Dash_Manual
+InpShowChartHUD=true

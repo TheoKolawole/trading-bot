@@ -10,6 +10,7 @@
 #property description "server-side Donchian trailing stops, macro EMA/ADX/volatility filters, and demo lock."
 
 #include <Trade\Trade.mqh>
+#include <BotBridge\BotBridge.mqh>
 
 //+------------------------------------------------------------------+
 //| Enumerations                                                     |
@@ -202,6 +203,9 @@ int OnInit()
                InpTradeComment, _Symbol, EnumToString(_Period),
                g_entryPeriod, g_exitPeriod, EnumToString(InpExecMode),
                InpMaxUnits, InpStopATRMult, InpMagicNumber);
+   BotBridge_SyncControlFromDisk(false);
+   BotBridge_Heartbeat(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                       "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
 
    return(INIT_SUCCEEDED);
 }
@@ -241,11 +245,11 @@ void OnTick()
       return;
 
    // 1. Check Pyramid Scaling on open trend positions (+0.5N increments)
-   if(InpMaxUnits > 1)
+   if(InpMaxUnits > 1 && !BotBridge_IsPaused(InpMagicNumber))
       CheckPyramidAddOn();
 
    // 2. Classic Intrabar Channel Touch Entry (if TURTLE_EXEC_INTRABAR)
-   if(InpExecMode == TURTLE_EXEC_INTRABAR && g_lastIntrabarTryBar != currentBarTime)
+   if(InpExecMode == TURTLE_EXEC_INTRABAR && g_lastIntrabarTryBar != currentBarTime && !BotBridge_IsPaused(InpMagicNumber))
       EvaluateIntrabarBreakout(currentBarTime);
 
    // 3. New closed bar processing
@@ -271,6 +275,11 @@ void OnTick()
          UpdateChartHUD();
       }
    }
+
+   if(BotBridge_IsLiveRuntime())
+      BotBridge_Heartbeat(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                          (g_dailyHalted ? "HALTED" : "ACTIVE"), InpTradeComment,
+                          GetCurrentSpreadPips(), g_lastN);
 }
 
 //+------------------------------------------------------------------+
@@ -325,6 +334,12 @@ void OnNewBar()
    // 2. Closed-Candle Initial Breakout Entry (when flat on this symbol)
    if(InpExecMode != TURTLE_EXEC_BAR_CLOSE || openUnits > 0)
       return;
+
+   if(BotBridge_IsPaused(InpMagicNumber))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period, "PAUSED_BY_DASHBOARD", InpTradeComment);
+      return;
+   }
 
    if(!CanOpenInitialUnit())
       return;
@@ -783,14 +798,22 @@ bool SubmitUnitOrderWithOutSL(const int signal, const double nVal, const string 
 
    if(ok)
    {
+      ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
+      double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
       PrintFormat("[TURTLE OK] %s %.2f %s @ %.5f | SL=%.5f | TP=%.5f | N=%.5f (%s)",
-                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice, outSLPrice, tpPrice, nVal, unitTag);
+                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, outSLPrice, tpPrice, nVal, unitTag);
+      BotBridge_LogTradeOpen(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period, tk,
+                             (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, outSLPrice, tpPrice,
+                             GetCurrentSpreadPips(), nVal, comment);
       return(true);
    }
 
    PrintFormat("[TURTLE FAIL] %s %.2f %s | Retcode=%u (%s)",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
                g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+   BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
+                      (signal > 0 ? "BUY" : "SELL"),
+                      StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
    return(false);
 }
 
@@ -1018,7 +1041,7 @@ void UpdateChartHUD()
       InpATRPeriod, (g_pipSize > 0.0 ? g_lastN / g_pipSize : 0.0), GetCurrentSpreadPips(),
       units, InpMaxUnits, (openDir > 0 ? "LONG" : (openDir < 0 ? "SHORT" : "FLAT")),
       CountPortfolioPositions(), InpMaxPortfolioUnits, dailyPnLPct,
-      (g_dailyHalted ? "[HALTED]" : "[ACTIVE]")
+      (BotBridge_IsPaused(InpMagicNumber) ? "[PAUSED BY DASHBOARD]" : (g_dailyHalted ? "[HALTED]" : "[ACTIVE]"))
    );
    Comment(hud);
 }

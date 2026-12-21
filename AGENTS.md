@@ -27,6 +27,8 @@ trading-bot/
 │   ├── deploy_eas.sh         Compiles EAs with MetaEditor and installs presets (all, or one folder as argument)
 │   └── backup_mt5.sh         Archives MT5 config, profiles, presets and logs
 ├── installers/               Optional broker-specific mt5setup.exe
+├── bridge/                   Dashboard_Bridge_EA (Magic 900001) + shared include/BotBridge/BotBridge.mqh
+├── dashboard/                FastAPI + SQLite + WebSocket Command Center (Performance, EA Pause/Start, Trade Desk & Logs)
 ├── ma_20_50_200/             MA_20_50_200_EA + MTF_TrendPullback_EA
 ├── session_range_breakout/   SessionRangeBreakout_EA
 ├── donchian_turtle_breakout/ DonchianTurtle_EA
@@ -46,18 +48,24 @@ Each strategy folder contains only strategy assets: `src/` (`.mq5` files), `pres
 | `session_range_breakout/src/SessionRangeBreakout_EA.mq5` (1198) | 710100 | Asian or pre-NY box → London/NY breakout (closed-bar or OCO stop orders) | M15 | london_m15_closed_breakout, london_m15_oco_stop_orders, ny_overlap_m15_breakout |
 | `donchian_turtle_breakout/src/DonchianTurtle_EA.mq5` (1025) | 720200 | Turtle System 1 (20/10) and System 2 (55/20), ATR units, pyramiding | H1, H4 | turtle_sys1_h1_single_unit, turtle_sys1_h4_pyramiding, turtle_sys2_h4_macro_trend |
 | `bollinger_rsi_mean_reversion/src/BollingerRSI_MeanRev_EA.mq5` (897) | 730300 | Bollinger + RSI mean reversion in low-ADX ranges | M15, H1 | meanrev_m15_reentry_midband, meanrev_h1_swing_range, meanrev_m15_asian_quiet |
-| `ict_forex/src/ICT_Forex_SilverBullet_EA.mq5` (825) | 610200 | ICT Silver Bullet: 1-hour NY-time liquidity windows, FVG, Economic Calendar news blackout | M5, M15 | fx_sb_m5_london_nyam, fx_sb_m5_nyam_strict_liq, fx_sb_m5_retest_confirm, fx_sb_m5_eurusd_london_nyam_retest |
-| `ict_forex/src/ICT_Forex_2022_EA.mq5` (840) | 620200 | ICT 2022: liquidity sweep → MSS → FVG in discount/premium, Economic Calendar news blackout | M5, M15 | fx_ict2022_m5_h1_default, fx_ict2022_m5_h1_retest, fx_ict2022_m15_h4_swing, fx_ict2022_m5_neutral_kz |
-| `ict_futures/src/ICT_Futures_SilverBullet_EA.mq5` (767) | 630200 | Futures/Indices ICT Silver Bullet (Handle/Tick units, ONH/ONL, 09:30 OR, EOD flatten, news blackout) | M5, M15 | fut_sb_nq_ustec_m5_retest, fut_sb_es_us500_m5_retest, fut_sb_gold_xau_m5_retest |
-| `ict_futures/src/ICT_Futures_2022_EA.mq5` (800) | 640200 | Futures/Indices ICT 2022 (ONH/ONL, 09:30 OR, Skip NY Lunch, Retest-Close, EOD flatten, news blackout) | M5, M15 | fut_ict2022_nq_ustec_m5_retest, fut_ict2022_es_us500_m5_retest, fut_ict2022_gold_xau_m5_retest |
+| `ict_forex/src/ICT_Forex_SilverBullet_EA.mq5` (v1.22) | 610200 | ICT Silver Bullet: 1-hour NY windows, Tue–Thu weekly profile, 17:00-NY PDH/PDL, confirmed MSS, smart news | M5, M15 | fx_sb_m5_london_nyam, fx_sb_m5_nyam_strict_liq, fx_sb_m5_retest_confirm, fx_sb_m5_eurusd_london_nyam_retest |
+| `ict_forex/src/ICT_Forex_2022_EA.mq5` (v1.22) | 620200 | ICT 2022: H1 EMA/Structure bias, Tue–Thu weekly profile, sweep → confirmed MSS → P/D FVG, unswept DOL, smart news | M5, M15 | fx_ict2022_m5_h1_default, fx_ict2022_m5_h1_retest, fx_ict2022_m15_h4_swing, fx_ict2022_m5_neutral_kz |
+| `ict_futures/src/ICT_Futures_SilverBullet_EA.mq5` (v1.22) | 630200 | Futures/Indices ICT Silver Bullet (Handles/Ticks, Tue–Thu profile, same-day ONH/ONL & 09:30 OR, EOD flatten) | M5, M15 | fut_sb_nq_ustec_m5_retest, fut_sb_es_us500_m5_retest, fut_sb_gold_xau_m5_retest |
+| `ict_futures/src/ICT_Futures_2022_EA.mq5` (v1.22) | 640200 | Futures/Indices ICT 2022 (H1 EMA/Structure, Tue–Thu profile, ONH/ONL, 09:30 OR, Skip Lunch, EOD flatten, smart news) | M5, M15 | fut_ict2022_nq_ustec_m5_retest, fut_ict2022_es_us500_m5_retest, fut_ict2022_gold_xau_m5_retest |
+| `bridge/src/Dashboard_Bridge_EA.mq5` | 900001 | Live MT5 ↔ Web Dashboard Bridge (1s state, MFE/MAE, deal history, Pause/Start, Manual Trade Desk) | Any | bridge_default |
 
 **Magic numbers must stay unique.** This is what lets all 9 EAs share one account without managing each other's positions. Never reuse one. Every EA filters positions and orders by its own magic number.
 
+### Shared Dashboard Bridge (`bridge/include/BotBridge/BotBridge.mqh`)
+- Imported by all 9 trading EAs + `Dashboard_Bridge_EA.mq5`. Automatically installs via `scripts/deploy_eas.sh` into `MQL5/Include/BotBridge/`.
+- Zero-overhead no-op in MT5 Strategy Tester / Optimization so backtests are never paused or polluted by live controls.
+- Provides persisted Pause/Resume (`GlobalVariable` + `Common\Files\trading_bridge\control_state.txt`), 15s heartbeats, and structured JSONL signal/skip/fill logging (`Common\Files\trading_bridge\events\events_YYYYMMDD.jsonl`).
+
 ### ICT shared libraries (`ict_forex/include/ICTForex/` & `ict_futures/include/ICTFutures/`)
-- `ICTForex_Time.mqh` / `ICTFutures_Time.mqh`: New York time with exact DST handling, killzones, Silver Bullet windows, and NY reference opens.
-- `ICTForex_Structure.mqh` / `ICTFutures_Structure.mqh`: swings, session/external liquidity sweeps, FVG detection, MSS, Premium/Discount & OTE.
-- `ICTForex_Risk.mqh` / `ICTFutures_Risk.mqh`: lot/contract sizing, SL/TP, Partial TP, BE, trailing, EOD flatten, and daily loss/streak breakers.
-- `ICTForex_NewsFilter.mqh` / `ICTFutures_NewsFilter.mqh`: native MT5 Economic Calendar high-impact news blackout (`CalendarValueHistory()` live + auto `Common\Files\mt5_high_impact_news.csv` export/binary-search cache for Strategy Tester).
+- `ICTForex_Time.mqh` / `ICTFutures_Time.mqh`: New York time with exact DST handling, `17:00-NY` trading-day `PDH/PDL` (immune to GMT+0 Sunday candles), same-day session pool isolation, killzones, ICT algorithmic Macros, Silver Bullet windows, and NY reference opens.
+- `ICTForex_Structure.mqh` / `ICTFutures_Structure.mqh`: MTF structural swings (`InpStructureTF`), Relative Equal Highs/Lows (`EQH/EQL`), full-history sweep freshness, Turtle-Soup reclaim filter, V/W-reversal pre-impulse MSS, Order Block + FVG detection, cross-pair/index `SMT` divergence, and unswept `DOL` & major barrier guards.
+- `ICTForex_Risk.mqh` / `ICTFutures_Risk.mqh`: lot/contract sizing, persistent initial-`1R` Partial TP/BE/trailing, EOD flatten, and daily loss/streak breakers.
+- `ICTForex_NewsFilter.mqh` / `ICTFutures_NewsFilter.mqh`: Smart 2-Tier native MT5 Economic Calendar blackout (ignores Crude Oil/Auctions on FX/Indices, `-30m/+15m` Tier-1 macro releases, `-10m/+5m` Tier-2 releases + auto `Common\Files\mt5_high_impact_news.csv` cache for Strategy Tester).
 - `ICTForex_Visuals.mqh` (`ict_forex` only): chart drawing.
 
 Both suites remain self-contained: Forex ICT EAs `#include <ICTForex/...>` (`MQL5/Include/ICTForex/`) and Futures ICT EAs `#include <ICTFutures/...>` (`MQL5/Include/ICTFutures/`). Root `scripts/deploy_eas.sh` automatically installs each strategy's `include/` folder (whether `/workspace/strategies` is bind-mounted or staged via `docker cp`). Check `scripts/deploy_eas.sh` before changing include paths.

@@ -33,7 +33,8 @@ services:
     volumes:
       # Persistent Wine prefix, MT5 installation, broker sessions, tick history & chart profiles
       - mt5_suite_data:/config
-      # Read-only mounts for all 6 strategy suites
+      # Read-only mounts for all 6 strategy suites + MT5 Bridge
+      - ./bridge:/workspace/strategies/bridge:ro
       - ./ma_20_50_200:/workspace/strategies/ma_20_50_200:ro
       - ./session_range_breakout:/workspace/strategies/session_range_breakout:ro
       - ./donchian_turtle_breakout:/workspace/strategies/donchian_turtle_breakout:ro
@@ -54,6 +55,40 @@ services:
         max-size: "15m"
         max-file: "3"
 
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: trading-bot-dashboard
+    restart: unless-stopped
+    cpus: 0.5
+    mem_limit: 256m
+    memswap_limit: 512m
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - trading-suite-net
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      BRIDGE_DIR: /mt5_config/.wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files/trading_bridge
+      MT5_LOGS_DIR: /mt5_config/.wine/drive_c/Program Files/MetaTrader 5/logs
+      DB_PATH: /data/trading_dashboard.db
+      DASHBOARD_SECURE_COOKIE: ${DASHBOARD_SECURE_COOKIE:-false}
+      DASHBOARD_ALLOW_LIVE_TRADING: ${DASHBOARD_ALLOW_LIVE_TRADING:-false}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8085}:8085"
+    volumes:
+      - mt5_suite_data:/mt5_config
+      - dashboard_data:/data
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   trading-suite-net:
     name: trading_suite_isolated_net
@@ -65,3 +100,5 @@ networks:
 volumes:
   mt5_suite_data:
     name: forex_mt5_suite_data
+  dashboard_data:
+    name: trading_bot_dashboard_data

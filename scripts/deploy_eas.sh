@@ -42,6 +42,12 @@ if ! docker exec "${CONTAINER_NAME}" bash -c '[ -d /workspace/strategies ] && [ 
     docker exec "${CONTAINER_NAME}" bash -euo pipefail -c 'rm -rf /tmp/deploy_stage && mkdir -p /tmp/deploy_stage'
 
     STAGED_COUNT=0
+    # Always stage shared bridge/include/ first so any single-strategy deploy can compile <BotBridge/BotBridge.mqh>
+    if [ -d "${ROOT_DIR}/bridge/include" ]; then
+        docker exec "${CONTAINER_NAME}" mkdir -p "/tmp/deploy_stage/_shared_includes"
+        docker cp "${ROOT_DIR}/bridge/include/." "${CONTAINER_NAME}:/tmp/deploy_stage/_shared_includes/"
+    fi
+
     for HOST_DIR in "${ROOT_DIR}"/*; do
         [ -d "${HOST_DIR}/src" ] || continue
         STRAT_NAME="$(basename "${HOST_DIR}")"
@@ -118,9 +124,17 @@ docker exec -e TARGET_FILTER="${TARGET_FILTER}" -e STRATEGIES_ROOT="${STRATEGIES
     EA_FILES=()
     PRESET_COUNT=0
 
+    # Always install shared BotBridge include first if present
+    if [ -d "${STRATEGIES_ROOT}/_shared_includes" ]; then
+        cp -rf "${STRATEGIES_ROOT}/_shared_includes/." "${INCLUDE_DIR}/"
+    elif [ -d "${STRATEGIES_ROOT}/bridge/include" ]; then
+        cp -rf "${STRATEGIES_ROOT}/bridge/include/." "${INCLUDE_DIR}/"
+    fi
+
     for STRAT_DIR in "${STRATEGIES_ROOT}"/*; do
         [ -d "${STRAT_DIR}" ] || continue
         STRAT_NAME="$(basename "${STRAT_DIR}")"
+        [ "${STRAT_NAME}" = "_shared_includes" ] && continue
 
         if [ -n "${TARGET_FILTER}" ] && [[ "${TARGET_FILTER}" != *.mq5 ]] && [ "${TARGET_FILTER}" != "${STRAT_NAME}" ]; then
             continue
@@ -186,7 +200,7 @@ docker exec -e TARGET_FILTER="${TARGET_FILTER}" -e STRATEGIES_ROOT="${STRATEGIES
         DECODED_LOG=""
         if [ -f "${LOG_UNIX}" ]; then
             DECODED_LOG="$(iconv -f UTF-16LE -t UTF-8 "${LOG_UNIX}" 2>/dev/null | tr -d "\r" || tr -d "\000\r" < "${LOG_UNIX}")"
-            echo "${DECODED_LOG}" | grep -E "compiling|including MQL5\\\\Include\\\\ICT|warning|error|Result:" || echo "${DECODED_LOG}"
+            echo "${DECODED_LOG}" | grep -E "compiling|including MQL5\\\\Include\\\\(ICT|BotBridge)|warning|error|Result:" || echo "${DECODED_LOG}"
         fi
 
         if [ -f "${EX5_PATH}" ] && echo "${DECODED_LOG}" | grep -q "Result: 0 errors"; then

@@ -19,6 +19,8 @@ trading-bot/
 │   ├── setup_vps.sh                     # One-command fresh VPS bootstrap (auto-tunes CPU/RAM + compiles all EAs)
 │   ├── deploy_eas.sh                    # Compiles all 9 EAs (or 1 target strategy) & installs all 29 presets
 │   └── backup_mt5.sh                    # Archives MT5 config, profiles, presets, and logs
+├── bridge/                              # MT5 <-> Web Dashboard Bridge (`Dashboard_Bridge_EA`, Magic 900001) & `BotBridge.mqh`
+├── dashboard/                           # FastAPI + SQLite + WebSocket Web Command Center (Performance, EA Pause/Start, Trade Desk & Logs)
 ├── ma_20_50_200/                        # Suite 1: 20/50/200 MA & Multi-Timeframe H1 -> M5/M15
 │   ├── src/MA_20_50_200_EA.mq5          #   Magic 2050200
 │   ├── src/MTF_TrendPullback_EA.mq5     #   Magic 515200
@@ -63,6 +65,7 @@ All 9 EAs use distinct `MagicNumber` identifiers so they can run **simultaneousl
 | [`ict_forex/`](./ict_forex/README.md) | `ICT_Forex_2022_EA.mq5` | `620200` | Forex ICT 2022 Sweep → MSS → P/D FVG | `M5`, `M15` | `fx_ict2022_m5_h1_default.set`, `fx_ict2022_m5_h1_retest.set`, `fx_ict2022_m15_h4_swing.set`, `fx_ict2022_m5_neutral_kz.set` |
 | [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_SilverBullet_EA.mq5` | `630200` | Futures/Indices ICT Silver Bullet (NQ/ES/Gold) | `M5`, `M15` | `fut_sb_nq_ustec_m5_retest.set`, `fut_sb_es_us500_m5_retest.set`, `fut_sb_gold_xau_m5_retest.set` |
 | [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_2022_EA.mq5` | `640200` | Futures/Indices ICT 2022 (ONH/ONL + 09:30 OR) | `M5`, `M15` | `fut_ict2022_nq_ustec_m5_retest.set`, `fut_ict2022_es_us500_m5_retest.set`, `fut_ict2022_gold_xau_m5_retest.set` |
+| [`bridge/`](./bridge/README.md) | `Dashboard_Bridge_EA.mq5` | `900001` | Live MT5 ↔ Web Dashboard Bridge & Manual Desk | Any chart | `bridge_default.set` |
 
 ---
 

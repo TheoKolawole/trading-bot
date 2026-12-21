@@ -1,8 +1,8 @@
 //+------------------------------------------------------------------+
-//|                                               ICTForex_NewsFilter.mqh |
-//|     Native MT5 Economic Calendar High-Impact News Blackout       |
-//|    Live/Demo: CalendarValueHistory() + Auto FILE_COMMON Export   |
-//|    Strategy Tester: O(log N) Binary Search over Shared CSV Cache |
+//|                                          ICTForex_NewsFilter.mqh |
+//|   Native MT5 Economic Calendar High-Impact News Blackout v1.20   |
+//|   Smart 2-Tier Filtering (Ignores Crude Oil/Auctions on FX,      |
+//|   Full Window for Tier-1 CPI/NFP/FOMC/Rates, Tight for Tier-2)   |
 //+------------------------------------------------------------------+
 #ifndef __ICT_NEWS_FILTER_MQH__
 #define __ICT_NEWS_FILTER_MQH__
@@ -14,6 +14,8 @@ struct SICT_NewsEvent
    datetime eventTime;    // Broker server time
    string   currency;     // 3-letter ISO currency (USD, EUR, GBP, JPY, ...)
    int      importance;   // 2 = Medium, 3 = High
+   int      minsBefore;   // Event-specific pre-release blackout minutes
+   int      minsAfter;    // Event-specific post-release blackout minutes
    string   title;
 };
 
@@ -24,6 +26,8 @@ private:
    int            m_minsBefore;
    int            m_minsAfter;
    bool           m_includeMedium;
+   bool           m_smartTiering;
+   bool           m_isEnergySymbol;
    string         m_currencies[];
    SICT_NewsEvent m_events[];
    datetime       m_lastRefresh;
@@ -39,7 +43,6 @@ private:
       StringToUpper(c);
       if(StringLen(c) != 3) return;
 
-      // Skip non-fiat metal/crypto base codes
       if(c == "XAU" || c == "XAG" || c == "XPT" || c == "XPD" || c == "BTC" || c == "ETH")
          return;
 
@@ -55,6 +58,13 @@ private:
    {
       ArrayResize(m_currencies, 0);
 
+      string symU = symbol;
+      StringToUpper(symU);
+      m_isEnergySymbol = (StringFind(symU, "OIL") >= 0 || StringFind(symU, "WTI") >= 0 ||
+                          StringFind(symU, "BRENT") >= 0 || StringFind(symU, "XTI") >= 0 ||
+                          StringFind(symU, "XBR") >= 0 || StringFind(symU, "NGAS") >= 0 ||
+                          StringFind(symU, "CL") == 0);
+
       if(StringLen(customCSV) > 0)
       {
          string parts[];
@@ -65,15 +75,11 @@ private:
             return;
       }
 
-      // Auto-detect from MT5 symbol metadata
       string base   = SymbolInfoString(symbol, SYMBOL_CURRENCY_BASE);
       string profit = SymbolInfoString(symbol, SYMBOL_CURRENCY_PROFIT);
       AddCurrencyUnique(base);
       AddCurrencyUnique(profit);
 
-      // Fallback symbol-name heuristics for Index/Commodity CFDs & Futures
-      string symU = symbol;
-      StringToUpper(symU);
       if(StringFind(symU, "USTEC") >= 0 || StringFind(symU, "US500") >= 0 ||
          StringFind(symU, "US30")  >= 0 || StringFind(symU, "NAS100") >= 0 ||
          StringFind(symU, "SPX")   >= 0 || StringFind(symU, "USOIL") >= 0 ||
@@ -110,11 +116,86 @@ private:
       return(1);
    }
 
+   // Compute per-event blackout window; returns false if event is irrelevant noise
+   bool ClassifyEventWindow(const string title, const int imp, int &outBefore, int &outAfter) const
+   {
+      if(!m_smartTiering)
+      {
+         outBefore = m_minsBefore;
+         outAfter  = m_minsAfter;
+         return(true);
+      }
+
+      string u = title;
+      StringToUpper(u);
+
+      // 1. Exclude Energy inventory & Treasury auction calendar clutter on non-energy symbols
+      //    (Fixes EIA Crude Oil @ 10:30 NY wiping out 75% of every Wednesday NY AM Silver Bullet!)
+      if(!m_isEnergySymbol)
+      {
+         if(StringFind(u, "CRUDE OIL") >= 0 || StringFind(u, "NATURAL GAS") >= 0 ||
+            StringFind(u, "CUSHING") >= 0   || StringFind(u, "GASOLINE") >= 0 ||
+            StringFind(u, "BAKER HUGHES") >= 0)
+            return(false);
+      }
+      if(StringFind(u, "NOTE AUCTION") >= 0 || StringFind(u, "BOND AUCTION") >= 0 ||
+         StringFind(u, "BILL AUCTION") >= 0 || StringFind(u, "TIPS AUCTION") >= 0 ||
+         StringFind(u, "WASDE") >= 0)
+         return(false);
+
+      // 2. Routine Central Bank Speeches (79x/yr Lagarde, 35x/yr Bailey):
+      //    Keep full blackout ONLY for rate-decision Press Conferences or Fed Chair Powell;
+      //    otherwise skip routine speeches so whole London/NY sessions aren't paralyzed.
+      if(StringFind(u, "SPEECH") >= 0 || StringFind(u, "SPEAKS") >= 0)
+      {
+         if(StringFind(u, "POWELL") >= 0 || StringFind(u, "PRESS CONFERENCE") >= 0)
+         {
+            outBefore = MathMin(m_minsBefore, 15);
+            outAfter  = m_minsAfter;
+            return(true);
+         }
+         return(false);
+      }
+
+      // 3. Tier-1 Macro Releases: Full blackout [m_minsBefore, m_minsAfter]
+      bool isTier1 = (
+         (StringFind(u, "CPI") >= 0 && StringFind(u, "EXPECTATIONS") < 0) ||
+         StringFind(u, "CONSUMER PRICE INDEX") >= 0 ||
+         (StringFind(u, "NONFARM") >= 0 && StringFind(u, "ADP") < 0) ||
+         StringFind(u, "UNEMPLOYMENT RATE") >= 0 ||
+         StringFind(u, "INTEREST RATE DECISION") >= 0 ||
+         StringFind(u, "MONETARY POLICY STATEMENT") >= 0 ||
+         StringFind(u, "PRESS CONFERENCE") >= 0 ||
+         StringFind(u, "FOMC") >= 0 ||
+         StringFind(u, "POWELL") >= 0 ||
+         StringFind(u, "PCE PRICE") >= 0 ||
+         StringFind(u, "CORE PCE") >= 0 ||
+         StringFind(u, "GDP") >= 0 ||
+         StringFind(u, "RETAIL SALES") >= 0 ||
+         StringFind(u, "PPI") >= 0 ||
+         StringFind(u, "ISM MANUFACTURING PMI") >= 0 ||
+         StringFind(u, "ISM NON-MANUFACTURING PMI") >= 0 ||
+         StringFind(u, "ISM SERVICES PMI") >= 0
+      );
+
+      if(isTier1 && imp >= 3)
+      {
+         outBefore = m_minsBefore;
+         outAfter  = m_minsAfter;
+         return(true);
+      }
+
+      // 4. Tier-2 High/Medium Releases (Jobless Claims, ADP, JOLTS, Home Sales, Durable Goods):
+      //    Tight [-10m, +5m] blackout protects against release-second spread spikes without killing the hour
+      outBefore = MathMin(m_minsBefore, 10);
+      outAfter  = MathMin(m_minsAfter,  5);
+      return(outBefore > 0 || outAfter > 0);
+   }
+
    void SortEventsByTime()
    {
       int n = ArraySize(m_events);
       if(n <= 1) return;
-      // Shell sort: O(N log N) worst-case, zero recursion, fast on nearly-sorted arrays
       for(int gap = n >> 1; gap > 0; gap >>= 1)
       {
          for(int i = gap; i < n; i++)
@@ -131,12 +212,10 @@ private:
       }
    }
 
-   // Export multi-year MT5 native calendar into FILE_COMMON once per 24h for Strategy Tester use
    void ExportHistoryCSVIfStale()
    {
       if(m_isTester || m_csvExported) return;
 
-      // Check existing file age & non-empty size
       if(FileIsExist(ICT_NEWS_CSV_FILE, FILE_COMMON))
       {
          int rh = FileOpen(ICT_NEWS_CSV_FILE, FILE_READ | FILE_TXT | FILE_COMMON);
@@ -148,7 +227,7 @@ private:
             if(fsize > 64 && TimeLocal() - mtime < 86400)
             {
                m_csvExported = true;
-               return; // Fresh (<24h)
+               return;
             }
          }
       }
@@ -170,7 +249,7 @@ private:
          MqlCalendarEvent ev;
          if(!CalendarEventById(vals[i].event_id, ev)) continue;
          int imp = MapImportance(ev.importance);
-         if(imp < 2) continue; // Only Medium (2) & High (3)
+         if(imp < 2) continue;
 
          MqlCalendarCountry country;
          if(!CalendarCountryById(ev.country_id, country)) continue;
@@ -228,6 +307,10 @@ private:
          if(imp < minImp) continue;
          if(!MatchesCurrency(cols[1])) continue;
 
+         int evBefore = m_minsBefore, evAfter = m_minsAfter;
+         if(!ClassifyEventWindow(cols[3], imp, evBefore, evAfter))
+            continue;
+
          if(count >= cap)
          {
             cap *= 2;
@@ -236,13 +319,16 @@ private:
          m_events[count].eventTime  = (datetime)StringToInteger(cols[0]);
          m_events[count].currency   = cols[1];
          m_events[count].importance = imp;
+         m_events[count].minsBefore = evBefore;
+         m_events[count].minsAfter  = evAfter;
          m_events[count].title      = cols[3];
          count++;
       }
       FileClose(fh);
       ArrayResize(m_events, count);
       SortEventsByTime();
-      PrintFormat("[NEWS CACHE] Loaded %d filtered historical news events for Strategy Tester.", count);
+      PrintFormat("[NEWS CACHE] Loaded %d filtered historical news events (SmartTier=%d) for Strategy Tester.",
+                  count, (int)m_smartTiering);
    }
 
    void RefreshLiveCalendar()
@@ -276,9 +362,15 @@ private:
          if(!CalendarCountryById(ev.country_id, country)) continue;
          if(!MatchesCurrency(country.currency)) continue;
 
+         int evBefore = m_minsBefore, evAfter = m_minsAfter;
+         if(!ClassifyEventWindow(ev.name, imp, evBefore, evAfter))
+            continue;
+
          m_events[count].eventTime  = vals[i].time;
          m_events[count].currency   = country.currency;
          m_events[count].importance = imp;
+         m_events[count].minsBefore = evBefore;
+         m_events[count].minsAfter  = evAfter;
          m_events[count].title      = ev.name;
          count++;
       }
@@ -287,7 +379,6 @@ private:
       SortEventsByTime();
    }
 
-   // Binary search: first index with eventTime >= targetTime
    int LowerBound(const datetime targetTime) const
    {
       int lo = 0, hi = ArraySize(m_events);
@@ -303,24 +394,28 @@ private:
 public:
    CICT_NewsFilter()
    {
-      m_enabled       = false;
-      m_minsBefore    = 30;
-      m_minsAfter     = 15;
-      m_includeMedium = false;
-      m_lastRefresh   = 0;
-      m_isTester      = false;
-      m_testerWarned  = false;
-      m_csvExported   = false;
+      m_enabled        = false;
+      m_minsBefore     = 30;
+      m_minsAfter      = 15;
+      m_includeMedium  = false;
+      m_smartTiering   = true;
+      m_isEnergySymbol = false;
+      m_lastRefresh    = 0;
+      m_isTester       = false;
+      m_testerWarned   = false;
+      m_csvExported    = false;
    }
 
    void Init(const string symbol, const bool enabled,
              const int minsBefore, const int minsAfter,
-             const bool includeMedium, const string customCurrenciesCSV)
+             const bool includeMedium, const string customCurrenciesCSV,
+             const bool smartTiering = true)
    {
       m_enabled       = enabled;
       m_minsBefore    = MathMax(0, minsBefore);
       m_minsAfter     = MathMax(0, minsAfter);
       m_includeMedium = includeMedium;
+      m_smartTiering  = smartTiering;
       m_isTester      = (bool)MQLInfoInteger(MQL_TESTER);
       m_lastRefresh   = 0;
       m_testerWarned  = false;
@@ -341,34 +436,37 @@ public:
       }
    }
 
-   // Returns true if currentTime is inside [event - minsBefore, event + minsAfter]
+   // Variable-window O(log N) check: properly handles overlapping Tier-1 and Tier-2 events
    bool IsNewsBlackout(const datetime currentTime, string &outActiveEvent)
    {
       outActiveEvent = "";
       if(!m_enabled) return(false);
 
-      // Refresh live calendar every 15 minutes
       if(!m_isTester && (TimeLocal() - m_lastRefresh >= 900))
          RefreshLiveCalendar();
 
       int n = ArraySize(m_events);
       if(n == 0) return(false);
 
-      datetime windowStart = currentTime - (datetime)(m_minsAfter * 60);
-      datetime windowEnd   = currentTime + (datetime)(m_minsBefore * 60);
+      datetime maxWindowStart = currentTime - (datetime)(m_minsAfter * 60);
+      datetime maxWindowEnd   = currentTime + (datetime)(m_minsBefore * 60);
 
-      int idx = LowerBound(windowStart);
-      if(idx < n && m_events[idx].eventTime <= windowEnd)
+      int idx = LowerBound(maxWindowStart);
+      for(int k = idx; k < n && m_events[k].eventTime <= maxWindowEnd; k++)
       {
-         int diffMin = (int)((m_events[idx].eventTime - currentTime) / 60);
-         string rel = (diffMin >= 0) ? StringFormat("in %dm", diffMin) : StringFormat("%dm ago", -diffMin);
-         outActiveEvent = StringFormat("%s %s (%s)", m_events[idx].currency, m_events[idx].title, rel);
-         return(true);
+         datetime evStart = m_events[k].eventTime - (datetime)(m_events[k].minsBefore * 60);
+         datetime evEnd   = m_events[k].eventTime + (datetime)(m_events[k].minsAfter  * 60);
+         if(currentTime >= evStart && currentTime <= evEnd)
+         {
+            int diffMin = (int)((m_events[k].eventTime - currentTime) / 60);
+            string rel = (diffMin >= 0) ? StringFormat("in %dm", diffMin) : StringFormat("%dm ago", -diffMin);
+            outActiveEvent = StringFormat("%s %s (%s)", m_events[k].currency, m_events[k].title, rel);
+            return(true);
+         }
       }
       return(false);
    }
 
-   // Compact HUD summary string ("CLEAR" / "NEXT: USD CPI in 42m" / "BLACKOUT: USD NFP (in 8m)")
    string GetHUDStatus(const datetime currentTime)
    {
       if(!m_enabled) return("OFF");

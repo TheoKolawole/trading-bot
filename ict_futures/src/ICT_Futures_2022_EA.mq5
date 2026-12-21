@@ -1,19 +1,20 @@
 //+------------------------------------------------------------------+
 //|                                        ICT_Futures_2022_EA.mq5   |
-//|   ICT 2022 Mentorship Model for Futures & Index/Gold CFDs (MT5)  |
-//|  ONH/ONL + 09:30 ORH/ORL + PDH/PDL Sweep -> MSS -> Retest FVG    |
+//| ICT 2022 Mentorship Model v1.20 for Futures & Index/Gold CFDs    |
+//|  ONH/ONL + 09:30 OR + 17:00-NY PDH/PDL + MTF EQH/EQL -> OB+FVG   |
 //+------------------------------------------------------------------+
 #property copyright "Trading Bot Project"
-#property version   "1.10"
-#property description "Purpose-built ICT 2022 Mentorship Model EA for Futures & Index/Gold CFDs:"
-#property description "Handle/Tick unit engine, NY AM/PM Killzones (auto-skip NY Lunch), ONH/ONL &"
-#property description "09:30 Opening Range sweeps, MSS + P/D FVG, high-impact news filter & EOD flatten."
+#property version   "1.22"
+#property description "Purpose-built ICT 2022 Mentorship Model EA v1.20 for Futures & Index/Gold CFDs:"
+#property description "ICT HTF Structure bias, Killzones & Macros (strictly skip NY Lunch), same-day"
+#property description "ONH/ONL & 09:30 OR, MTF EQH/EQL, Index SMT, unswept DOL/barrier & smart news."
 
 #include <Trade\Trade.mqh>
 #include <ICTFutures\ICTFutures_Time.mqh>
 #include <ICTFutures\ICTFutures_Structure.mqh>
 #include <ICTFutures\ICTFutures_Risk.mqh>
 #include <ICTFutures\ICTFutures_NewsFilter.mqh>
+#include <BotBridge\BotBridge.mqh>
 
 //+------------------------------------------------------------------+
 //| Input Parameters                                                 |
@@ -23,8 +24,9 @@ input ENUM_FUT_UNIT_MODE   InpUnitMode              = FUT_UNIT_HANDLES;        /
 input int                  InpBrokerBaseGMTOffset   = 0;                       // Broker Winter GMT Offset (Exness=0, EET=2, NY=-5)
 input ENUM_FUT_BROKER_DST  InpBrokerDSTMode         = FUT_DST_NONE;            // Broker DST Mode (Exness=NONE, CME/US=US)
 
-input group "=== Futures Killzones, NY Lunch Filter & EOD Flatten ==="
+input group "=== Futures Killzones, ICT Macros, Lunch & EOD Flatten ==="
 input bool                 InpUseKillzones          = true;                    // Restrict Setups to Active Futures Killzones
+input bool                 InpUseICTMacroFilter     = false;                   // Also Restrict Setups to ICT Macro Windows
 input bool                 InpTradeLondonKZ         = false;                   // Enable London KZ (02:00-05:00 NY; best for Gold)
 input int                  InpLondonStartMinNY      = 120;                     // London KZ Start (NY Min of Day: 120 = 02:00)
 input int                  InpLondonEndMinNY        = 300;                     // London KZ End (NY Min of Day: 300 = 05:00)
@@ -35,37 +37,45 @@ input bool                 InpTradeNYPMKZ           = true;                    /
 input int                  InpNYPMStartMinNY        = 810;                     // NY PM KZ Start (810 = 13:30 NY)
 input int                  InpNYPMEndMinNY          = 945;                     // NY PM KZ End (945 = 15:45 NY)
 input bool                 InpSkipNYLunch           = true;                    // Strictly Skip NY Lunch Chop (12:00-13:30 NY)
-input bool                 InpCancelOutsideKZ       = false;                   // Cancel Unfilled Pending When Killzone Ends
+input bool                 InpCancelOutsideKZ       = true;                    // Cancel Unfilled Pending / Retest Outside Active KZ
+input bool                 InpAvoidMonday           = true;                    // ICT Weekly Profile: Skip Monday Accumulation Chop
+input bool                 InpAvoidFridayAllDay     = true;                    // ICT Weekly Profile: Skip Friday TGIF Retracement Chop
 input bool                 InpAvoidFridayLate       = true;                    // Block New Entries Late Friday (NY)
 input int                  InpFridayCutoffHourNY    = 14;                      // Friday Cutoff Hour (NY Time, 14 = 2 PM NY)
 input bool                 InpFlattenBeforeEOD      = true;                    // Flatten All Positions Before CME/NYSE Close
 input int                  InpFlattenHourNY         = 16;                      // EOD Flatten Hour (NY Time)
 input int                  InpFlattenMinNY          = 45;                      // EOD Flatten Minute (NY Time)
+input int                  InpNoEntryMinsBeforeFlat = 60;                      // Block New Entries Within N Mins of EOD Flatten (0=Off)
 
-input group "=== Step 1: Directional Bias (HTF / 08:30 / 09:30 / Midnight) ==="
-input ENUM_FUT_BIAS_MODE   InpBiasMode              = FUT_BIAS_HTF_EMA;        // Directional Bias Mode
+input group "=== Step 1: Directional Bias (ICT Structure / EMA / Opens) ==="
+input ENUM_FUT_BIAS_MODE   InpBiasMode              = FUT_BIAS_HTF_EMA;        // Directional Bias Mode (H1 EMA / ICT Structure / Opens)
 input ENUM_TIMEFRAMES      InpBiasHTF               = PERIOD_H1;               // HTF Bias Timeframe (H1 for M5, H4 for M15)
-input int                  InpBiasFastEMA           = 20;                      // HTF Fast EMA Period
-input int                  InpBiasSlowEMA           = 50;                      // HTF Slow EMA Period
-input bool                 InpBiasRequireTrend200   = false;                   // HTF: Also Require 200 EMA Alignment
+input int                  InpBiasFastEMA           = 20;                      // HTF Fast EMA Period (for EMA bias modes)
+input int                  InpBiasSlowEMA           = 50;                      // HTF Slow EMA Period (for EMA bias modes)
+input bool                 InpBiasRequireTrend200   = false;                   // HTF EMA Mode: Also Require 200 EMA Alignment
 
-input group "=== Step 2: Futures Liquidity Pools & Sweep Detection ==="
+input group "=== Step 2: Futures MTF Liquidity Pools, EQH/EQL & SMT ==="
 input int                  InpSweepLookbackBars     = 20;                      // Max Closed LTF Bars Back for Liquidity Sweep
 input double               InpMinSweepUnits         = 1.0;                     // Min Penetration Beyond Pool (Handles/Ticks)
-input bool                 InpSweepRequireReclaim   = false;                   // Require Sweep Candle/Latest Close to Reclaim Pool
-input bool                 InpUsePDHL               = true;                    // Liquidity: Previous Day High / Low (PDH/PDL)
+input bool                 InpSweepRequireReclaim   = false;                   // Require Strict Turtle-Soup Reclaim Close (Optional)
+input bool                 InpUsePDHL               = true;                    // Liquidity: True 17:00-NY Previous Day High/Low
 input bool                 InpUsePWHL               = true;                    // Liquidity: Previous Week High / Low (PWH/PWL)
-input bool                 InpUseOvernightHL        = true;                    // Liquidity: Overnight Globex High / Low (18:00-09:30 NY)
-input bool                 InpUseOpeningRangeHL     = true;                    // Liquidity: 09:30-10:00 NY Opening Range (ORH/ORL)
-input bool                 InpUseLondonHL           = true;                    // Liquidity: London Session High / Low (02:00-05:00 NY)
-input bool                 InpUseNYAMAndLunchHL     = true;                    // Liquidity: NY AM & NY Lunch H/L (for PM session)
-input bool                 InpUseSwingLiquidity     = true;                    // Liquidity: Confirmed LTF Fractal Swings
-input int                  InpSwingLookbackBars     = 60;                      // Swing Lookback (Closed Bars)
+input bool                 InpUseOvernightHL        = true;                    // Liquidity: Same-Day Overnight Globex (18:00-09:30 NY)
+input bool                 InpUseOpeningRangeHL     = true;                    // Liquidity: Same-Day 09:30-10:00 NY Opening Range
+input bool                 InpUseLondonHL           = true;                    // Liquidity: Same-Day London Session (02:00-05:00 NY)
+input bool                 InpUseNYAMAndLunchHL     = true;                    // Liquidity: Same-Day NY AM & Lunch H/L (for PM session)
+input bool                 InpUseSwingLiquidity     = true;                    // Liquidity: Confirmed Structural Fractal Swings
+input ENUM_TIMEFRAMES      InpStructureTF           = PERIOD_CURRENT;          // Structural Swing & EQH/EQL Timeframe (0 = Chart TF)
+input bool                 InpUseEQHL               = false;                   // Liquidity: Relative Equal Highs / Lows (EQH/EQL; Opt-In)
+input double               InpEQHLToleranceATR      = 0.20;                    // EQH/EQL Max Price Tolerance (x Structure ATR)
+input int                  InpSwingLookbackBars     = 60;                      // Swing Lookback (Structure TF Bars)
 input int                  InpSwingLeft             = 2;                       // Fractal Swing Left Bars
 input int                  InpSwingRight            = 2;                       // Fractal Swing Right Bars
+input ENUM_FUT_SMT_MODE    InpSMTMode               = FUT_SMT_LIVE_TAG;        // Index SMT Divergence (USTEC <-> US500)
+input string               InpSMTSymbol             = "";                      // Custom SMT Sibling Symbol (Empty = Auto-Detect)
 
 input group "=== Step 3: Displacement + MSS + FVG + Premium/Discount ==="
-input int                  InpMSSMaxLookbackBars    = 28;                      // Max Bars Back to Locate Opposing MSS Swing
+input int                  InpMSSMaxLookbackBars    = 28;                      // Max Bars Back to Locate Pre-Impulse MSS Swing
 input double               InpMinDispBodyATR        = 0.85;                    // Displacement Candle Min Body (x ATR)
 input double               InpMinDispBodyRatio      = 0.50;                    // Displacement Candle Min Body / Range Ratio
 input double               InpMinFVGATR             = 0.25;                    // Minimum FVG Size (x ATR)
@@ -73,19 +83,22 @@ input double               InpMinFVGUnits           = 2.0;                     /
 input bool                 InpRequirePremiumDisc    = true;                    // Enforce Discount (Buy) / Premium (Sell)
 input bool                 InpRequireOTE            = false;                   // Strict OTE Confluence (0.618 - 0.786 Fib)
 
-input group "=== Step 4: Entry Execution, Structural SL & Opposing Liq TP ==="
+input group "=== Step 4: Entry Execution, Structural SL, Barrier & Liq TP ==="
 input ENUM_FUT_ENTRY_STYLE InpEntryStyle            = FUT_ENTRY_RETEST_CLOSE;  // Entry Style (Retest-Close Recommended vs Limit)
 input ENUM_FUT_FVG_PRICE   InpFVGEntryPrice         = FUT_FVG_EDGE_25;         // Limit Mode: FVG Entry Level
 input int                  InpPendingExpiryBars     = 12;                      // Max Bars to Wait for Retest / Limit Fill
+input double               InpMaxRetestChaseFVG     = 1.50;                    // Retest Mode: Max Close Chase Beyond FVG (x Span, 0=Off)
 input double               InpInvalidatePreFillRR   = 1.5;                     // Limit Mode: Cancel if Price Runs X R Pre-Fill
 input ENUM_FUT_SL_MODE     InpSLMode                = FUT_SL_SWEEP_EXTREME;    // Stop Loss Mode (Sweep Extreme Recommended)
 input double               InpSLBufferATR           = 0.25;                    // Extra Buffer Beyond Structural SL (x ATR)
 input double               InpSLATRMultiple         = 2.0;                     // SL ATR Multiple (SL_ATR_MULTIPLE mode)
 input double               InpMinSLUnits            = 8.0;                     // Minimum Stop Loss (Handles/Ticks)
-input double               InpMaxSLUnits            = 100.0;                   // Maximum Stop Loss Cap (Handles/Ticks; 0 = Off)
+input double               InpMinSLATR              = 0.75;                    // Minimum Structural SL Floor (x ATR; skips micro chop)
+input double               InpMaxSLUnits            = 0.0;                     // Maximum Stop Loss Cap (Handles/Ticks; 0 = Off)
 input double               InpMaxSLATR              = 4.5;                     // Maximum Stop Loss Cap (x ATR; 0 = Off)
-input ENUM_FUT_TP_MODE     InpTPMode                = FUT_TP_OPPOSING_LIQUIDITY; // Take Profit Mode
+input ENUM_FUT_TP_MODE     InpTPMode                = FUT_TP_OPPOSING_LIQUIDITY; // Take Profit Mode (Unswept Opposing Liq)
 input double               InpDefaultRR             = 2.5;                     // Fallback / Fixed R:R Multiple
+input double               InpMinMajorBarrierRR     = 0.0;                     // Veto if Unswept Major Pool Blocks < X R (0 = Off)
 input double               InpMinLiquidityRR        = 2.0;                     // Min R:R to Accept Opposing Liquidity Pool
 input double               InpMaxLiquidityRR        = 4.0;                     // Max R:R to Accept Opposing Liquidity Pool
 
@@ -103,8 +116,9 @@ input double               InpTrailStepATR          = 0.25;                    /
 
 input group "=== Economic Calendar High-Impact News Filter ==="
 input bool                 InpUseNewsFilter         = true;                    // Enable High-Impact News Blackout Filter
-input int                  InpNewsMinsBefore        = 30;                      // Blackout Minutes BEFORE News Release
-input int                  InpNewsMinsAfter         = 15;                      // Blackout Minutes AFTER News Release
+input bool                 InpSmartNewsTiering      = true;                    // Smart 2-Tier Filter (Ignores EIA Oil/Auctions on Indices)
+input int                  InpNewsMinsBefore        = 30;                      // Tier-1 Blackout Minutes BEFORE News Release
+input int                  InpNewsMinsAfter         = 15;                      // Tier-1 Blackout Minutes AFTER News Release
 input bool                 InpIncludeMediumNews     = false;                   // Also Block Medium-Impact (Orange) News
 input bool                 InpCancelPendingOnNews   = true;                    // Cancel Unfilled Pending / Retest During News
 input bool                 InpCloseOpenBeforeNews   = false;                   // Close Open Positions During News Blackout
@@ -145,6 +159,7 @@ int             g_hBiasTrend = INVALID_HANDLE;
 
 double          g_unitSize          = 1.0;
 double          g_lastATR           = 0.0;
+string          g_smtSymbol         = "";
 datetime        g_lastBarTime       = 0;
 datetime        g_lastHudTime       = 0;
 datetime        g_lastEntryBarTime  = 0;
@@ -170,7 +185,7 @@ int OnInit()
    }
 
    if(!InpUsePDHL && !InpUsePWHL && !InpUseOvernightHL && !InpUseOpeningRangeHL &&
-      !InpUseLondonHL && !InpUseNYAMAndLunchHL && !InpUseSwingLiquidity)
+      !InpUseLondonHL && !InpUseNYAMAndLunchHL && !InpUseSwingLiquidity && !InpUseEQHL)
    {
       Print("[CONFIG ERROR] Enable at least one liquidity pool.");
       return(INIT_PARAMETERS_INCORRECT);
@@ -180,10 +195,18 @@ int OnInit()
       Print("[CONFIG ERROR] Invalid ATR, swing, or R:R parameters.");
       return(INIT_PARAMETERS_INCORRECT);
    }
-   if((InpBiasMode == FUT_BIAS_HTF_EMA || InpBiasMode == FUT_BIAS_HTF_AND_0830) &&
-      (PeriodSeconds(InpBiasHTF) <= PeriodSeconds(_Period) || InpBiasFastEMA <= 0 || InpBiasSlowEMA <= InpBiasFastEMA))
+
+   bool usesHTFEMA    = (InpBiasMode == FUT_BIAS_HTF_EMA || InpBiasMode == FUT_BIAS_HTF_AND_0830);
+   bool usesHTFStruct = (InpBiasMode == FUT_BIAS_HTF_STRUCTURE || InpBiasMode == FUT_BIAS_STRUCT_AND_0830);
+   if((usesHTFEMA || usesHTFStruct) && PeriodSeconds(InpBiasHTF) <= PeriodSeconds(_Period))
    {
-      Print("[CONFIG ERROR] Invalid HTF bias timeframe or EMA periods.");
+      PrintFormat("[CONFIG ERROR] InpBiasHTF (%s) must be higher than chart timeframe (%s).",
+                  EnumToString(InpBiasHTF), EnumToString(_Period));
+      return(INIT_PARAMETERS_INCORRECT);
+   }
+   if(usesHTFEMA && (InpBiasFastEMA <= 0 || InpBiasSlowEMA <= InpBiasFastEMA))
+   {
+      Print("[CONFIG ERROR] Invalid HTF EMA periods.");
       return(INIT_PARAMETERS_INCORRECT);
    }
    if(InpLotMode == FUT_LOT_RISK_PERCENT && (InpRiskPercent <= 0.0 || InpRiskPercent > 5.0))
@@ -208,7 +231,7 @@ int OnInit()
       return(INIT_FAILED);
    }
 
-   if(InpBiasMode == FUT_BIAS_HTF_EMA || InpBiasMode == FUT_BIAS_HTF_AND_0830)
+   if(usesHTFEMA)
    {
       g_hBiasFast = iMA(_Symbol, InpBiasHTF, InpBiasFastEMA, 0, MODE_EMA, PRICE_CLOSE);
       g_hBiasSlow = iMA(_Symbol, InpBiasHTF, InpBiasSlowEMA, 0, MODE_EMA, PRICE_CLOSE);
@@ -223,17 +246,29 @@ int OnInit()
       }
    }
 
+   g_smtSymbol = "";
+   if(InpSMTMode == FUT_SMT_STRICT_FILTER || (InpSMTMode == FUT_SMT_LIVE_TAG && BotBridge_IsLiveRuntime()))
+   {
+      g_smtSymbol = FUT_ResolveSMTSymbol(_Symbol, InpSMTSymbol);
+      if(StringLen(g_smtSymbol) > 0)
+         SymbolSelect(g_smtSymbol, true);
+   }
+
    ZeroMemory(g_activeRetest);
    g_activeRetest.valid = false;
    g_lastBarTime = iTime(_Symbol, _Period, 0);
 
    g_news.Init(_Symbol, InpUseNewsFilter, InpNewsMinsBefore, InpNewsMinsAfter,
-               InpIncludeMediumNews, InpNewsCurrencies);
+               InpIncludeMediumNews, InpNewsCurrencies, InpSmartNewsTiering);
+   BotBridge_SyncControlFromDisk(false);
+   BotBridge_Heartbeat(InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                       "ACTIVE", InpTradeComment, FUT_GetSpreadInUnits(_Symbol, g_unitSize), 0.0, true);
 
-   PrintFormat("[INIT OK] %s v1.10 | %s %s | Unit=%.4f | Bias=%s | Style=%s | News=%d(-%d/+%dm) | Magic=%I64u",
-               InpTradeComment, _Symbol, EnumToString(_Period), g_unitSize,
-               EnumToString(InpBiasMode), EnumToString(InpEntryStyle),
-               (int)InpUseNewsFilter, InpNewsMinsBefore, InpNewsMinsAfter, InpMagicNumber);
+   PrintFormat("[INIT OK] %s v1.20 | %s %s (Struct=%s, SMT=%s) | Unit=%.4f | Bias=%s | Macro=%d | News=%d(Smart=%d) | Magic=%I64u",
+               InpTradeComment, _Symbol, EnumToString(_Period), EnumToString(InpStructureTF),
+               (StringLen(g_smtSymbol) > 0 ? g_smtSymbol : "OFF"), g_unitSize,
+               EnumToString(InpBiasMode), (int)InpUseICTMacroFilter,
+               (int)InpUseNewsFilter, (int)InpSmartNewsTiering, InpMagicNumber);
 
    return(INIT_SUCCEEDED);
 }
@@ -252,6 +287,15 @@ void ReleaseHandles()
    if(g_hBiasFast  != INVALID_HANDLE) { IndicatorRelease(g_hBiasFast);  g_hBiasFast  = INVALID_HANDLE; }
    if(g_hBiasSlow  != INVALID_HANDLE) { IndicatorRelease(g_hBiasSlow);  g_hBiasSlow  = INVALID_HANDLE; }
    if(g_hBiasTrend != INVALID_HANDLE) { IndicatorRelease(g_hBiasTrend); g_hBiasTrend = INVALID_HANDLE; }
+}
+
+bool IsTooCloseToEODFlatten(const MqlDateTime &ny)
+{
+   if(!InpFlattenBeforeEOD || InpNoEntryMinsBeforeFlat <= 0)
+      return(false);
+   int mNow  = FUT_NYMinutesOfDay(ny);
+   int mFlat = InpFlattenHourNY * 60 + InpFlattenMinNY;
+   return(mNow >= (mFlat - InpNoEntryMinsBeforeFlat) && mNow < (18 * 60));
 }
 
 //+------------------------------------------------------------------+
@@ -298,7 +342,7 @@ void OnTick()
       }
    }
 
-   // 2. Manage Open Positions
+   // 2. Manage Open Positions (Persistent 1R Partial TP, Break-Even, ATR Trailing)
    FUT_ManageOpenPositions(g_trade, _Symbol, InpMagicNumber,
                            InpUsePartialTP, InpPartialTriggerR, InpPartialClosePct,
                            InpUseBreakEven, InpBETriggerR, InpBELockR,
@@ -313,7 +357,7 @@ void OnTick()
          MqlDateTime nyCur;
          TimeToStruct(FUT_BrokerToNY(TimeCurrent(), g_tcfg), nyCur);
          if(GetActiveKZ(nyCur) == 0)
-            FUT_CancelAllPendingOrders(g_trade, _Symbol, InpMagicNumber, "Killzone ended");
+            FUT_CancelAllPendingOrders(g_trade, _Symbol, InpMagicNumber, "Killzone ended / NY Lunch");
       }
       if(g_pendingExpiryTime == 0 && InpPendingExpiryBars > 0)
       {
@@ -358,6 +402,14 @@ void OnTick()
          UpdateChartHUD();
       }
    }
+
+   if(BotBridge_IsLiveRuntime())
+   {
+      string newsH = g_news.GetHUDStatus(TimeCurrent());
+      string st = g_dailyHalted ? "HALTED" : ((StringFind(newsH, "BLACKOUT") == 0) ? "NEWS_BLACKOUT" : "ACTIVE");
+      BotBridge_Heartbeat(InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                          st, newsH, FUT_GetSpreadInUnits(_Symbol, g_unitSize), g_lastATR);
+   }
 }
 
 int GetActiveKZ(const MqlDateTime &ny)
@@ -399,14 +451,24 @@ int EvaluateBias2022(const datetime refBrokerTime)
          if(htfBias < 0 && s[1] >= tr[1]) return(99);
       }
    }
+   else if(InpBiasMode == FUT_BIAS_HTF_STRUCTURE || InpBiasMode == FUT_BIAS_STRUCT_AND_0830)
+   {
+      htfBias = FUT_EvaluateHTFStructureBias(_Symbol, InpBiasHTF);
+      if(htfBias == 99) return(99);
+   }
 
    int openBias = 0;
    if(InpBiasMode == FUT_BIAS_NY_MIDNIGHT || InpBiasMode == FUT_BIAS_NY_0830_OPEN ||
-      InpBiasMode == FUT_BIAS_NY_0930_OPEN || InpBiasMode == FUT_BIAS_HTF_AND_0830)
+      InpBiasMode == FUT_BIAS_NY_0930_OPEN || InpBiasMode == FUT_BIAS_HTF_AND_0830 ||
+      InpBiasMode == FUT_BIAS_STRUCT_AND_0830)
    {
       int targetMin = 0;
-      if(InpBiasMode == FUT_BIAS_NY_0830_OPEN || InpBiasMode == FUT_BIAS_HTF_AND_0830) targetMin = 8 * 60 + 30;
-      else if(InpBiasMode == FUT_BIAS_NY_0930_OPEN)                                   targetMin = 9 * 60 + 30;
+      if(InpBiasMode == FUT_BIAS_NY_0830_OPEN ||
+         InpBiasMode == FUT_BIAS_HTF_AND_0830 ||
+         InpBiasMode == FUT_BIAS_STRUCT_AND_0830)
+         targetMin = 8 * 60 + 30;
+      else if(InpBiasMode == FUT_BIAS_NY_0930_OPEN)
+         targetMin = 9 * 60 + 30;
 
       double refOpen = FUT_GetNYReferenceOpen(_Symbol, _Period, refBrokerTime, g_tcfg, targetMin);
       double cl1     = iClose(_Symbol, _Period, 1);
@@ -414,8 +476,10 @@ int EvaluateBias2022(const datetime refBrokerTime)
       openBias = (cl1 < refOpen) ? 1 : ((cl1 > refOpen) ? -1 : 99);
    }
 
-   if(InpBiasMode == FUT_BIAS_HTF_EMA)      return(htfBias);
-   if(InpBiasMode == FUT_BIAS_HTF_AND_0830) return((htfBias == openBias && htfBias != 0) ? htfBias : 99);
+   if(InpBiasMode == FUT_BIAS_HTF_EMA || InpBiasMode == FUT_BIAS_HTF_STRUCTURE)
+      return(htfBias);
+   if(InpBiasMode == FUT_BIAS_HTF_AND_0830 || InpBiasMode == FUT_BIAS_STRUCT_AND_0830)
+      return((htfBias == openBias && htfBias != 0) ? htfBias : 99);
    return(openBias);
 }
 
@@ -431,15 +495,32 @@ void OnNewBar()
    g_lastATR = atrBuf[1];
 
    datetime closedBarTime = iTime(_Symbol, _Period, 1);
-   MqlDateTime nyBar1;
+   MqlDateTime nyNow, nyBar1;
+   TimeToStruct(FUT_BrokerToNY(TimeCurrent(), g_tcfg), nyNow);
    TimeToStruct(FUT_BrokerToNY(closedBarTime, g_tcfg), nyBar1);
 
-   if(g_activeRetest.valid)
-      ProcessRetestConfirmation(g_lastATR);
-
    int kzId = GetActiveKZ(nyBar1);
+
+   if(BotBridge_IsPaused(InpMagicNumber))
+   {
+      if(!InpUseKillzones || kzId > 0)
+         BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                                     "PAUSED_BY_DASHBOARD", FUT_KillzoneName(kzId));
+      return;
+   }
+
+   if(g_activeRetest.valid)
+      ProcessRetestConfirmation(g_lastATR, nyNow, kzId);
+
    if(InpUseKillzones && kzId == 0) return;
+   if(InpUseICTMacroFilter && !FUT_IsInMacroWindow(nyBar1)) return;
+   if(InpAvoidMonday && nyBar1.day_of_week == 1)
+      return;
+   if(InpAvoidFridayAllDay && nyBar1.day_of_week == 5)
+      return;
    if(InpAvoidFridayLate && nyBar1.day_of_week == 5 && nyBar1.hour >= InpFridayCutoffHourNY)
+      return;
+   if(IsTooCloseToEODFlatten(nyNow))
       return;
 
    if(FUT_CountSymbolPositions(_Symbol, InpMagicNumber) > 0 ||
@@ -458,7 +539,12 @@ void OnNewBar()
    int tradesToday = 0, consecLosses = 0;
    FUT_GetDailySymbolStats(_Symbol, InpMagicNumber, tradesToday, consecLosses);
    if(InpMaxTradesPerDay > 0 && tradesToday >= InpMaxTradesPerDay) return;
-   if(InpMaxConsecLossesDay > 0 && consecLosses >= InpMaxConsecLossesDay) return;
+   if(InpMaxConsecLossesDay > 0 && consecLosses >= InpMaxConsecLossesDay)
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                                  "CONSEC_LOSS_PAUSE", StringFormat("%d/%d", consecLosses, InpMaxConsecLossesDay));
+      return;
+   }
 
    double dailyPnLPct = 0.0;
    string haltReason  = "";
@@ -467,6 +553,8 @@ void OnNewBar()
       g_dailyHalted = true;
       g_haltReason  = haltReason;
       PrintFormat("[FUT22 GUARD %s] Daily P&L %.2f%% triggered. Blocking new entries.", haltReason, dailyPnLPct);
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                                  "DAILY_GUARD_" + haltReason, StringFormat("%.2f%%", dailyPnLPct));
       return;
    }
    g_dailyHalted = false;
@@ -479,6 +567,8 @@ void OnNewBar()
    if(g_news.IsNewsBlackout(TimeCurrent(), activeNews))
    {
       PrintFormat("[FUT22 NEWS BLOCK] Skipping new setup during %s.", activeNews);
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                                  "NEWS_BLACKOUT", activeNews);
       return;
    }
 
@@ -490,7 +580,8 @@ void OnNewBar()
                                              InpUsePDHL, InpUsePWHL, InpUseOvernightHL, InpUseOpeningRangeHL,
                                              InpUseLondonHL, InpUseNYAMAndLunchHL,
                                              InpUseSwingLiquidity, InpSwingLookbackBars,
-                                             InpSwingLeft, InpSwingRight, pools);
+                                             InpSwingLeft, InpSwingRight, pools,
+                                             InpStructureTF, InpUseEQHL, InpEQHLToleranceATR);
    if(poolCount == 0) return;
 
    SFUT_Setup setup;
@@ -508,7 +599,15 @@ void OnNewBar()
                                    InpMinSweepUnits * g_unitSize, InpSweepRequireReclaim, dir, sweep))
          continue;
 
-      for(int fvgBar = 1; fvgBar <= 2; fvgBar++)
+      bool hasSMT = false;
+      if(StringLen(g_smtSymbol) > 0 && Bars(g_smtSymbol, _Period) >= 50)
+      {
+         hasSMT = FUT_CheckSMTDivergence(_Symbol, g_smtSymbol, _Period, dir, sweep);
+         if(InpSMTMode == FUT_SMT_STRICT_FILTER && !hasSMT)
+            continue;
+      }
+
+      for(int fvgBar = 1; fvgBar >= 1; fvgBar--)
       {
          if(sweep.sweepBarIndex < fvgBar + 1) continue;
 
@@ -522,7 +621,7 @@ void OnNewBar()
 
          double mssLevel = 0.0;
          if(!FUT_ConfirmMSS(_Symbol, _Period, dir, fvgBar, InpMSSMaxLookbackBars,
-                            InpSwingLeft, InpSwingRight, mssLevel))
+                            InpSwingLeft, InpSwingRight, mssLevel, sweep.sweepBarIndex))
             continue;
 
          double legExtreme = (dir > 0) ? iHigh(_Symbol, _Period, 1) : iLow(_Symbol, _Period, 1);
@@ -549,6 +648,7 @@ void OnNewBar()
          setup.rangeLow     = rangeLow;
          setup.rangeHigh    = rangeHigh;
          setup.fvg          = fvg;
+         setup.hasSMT       = hasSMT;
          break;
       }
    }
@@ -567,22 +667,41 @@ void OnNewBar()
       g_activeRetest      = setup;
       g_retestBarsWaited  = 0;
       g_pendingExpiryTime = expiryTime;
-      PrintFormat("[FUT22 ARMED] %s %s | KZ=%s | Sweep=%s(%.2f) | MSS=%.2f | FVG=[%.2f..%.2f]",
+      PrintFormat("[FUT22 ARMED] %s %s | KZ=%s | Sweep=%s(%.2f) | MSS=%.2f | OB=%d SMT=%d | FVG=[%.2f..%.2f]",
                   (setup.direction > 0 ? "BUY" : "SELL"), _Symbol, FUT_KillzoneName(kzId),
                   setup.sweepLabel, setup.sweepLevel, setup.mssLevel,
+                  (int)setup.fvg.hasOBConfluence, (int)setup.hasSMT,
                   setup.fvg.zoneLow, setup.fvg.zoneHigh);
+      BotBridge_LogEvent("SETUP_ARMED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (setup.direction > 0 ? "BUY" : "SELL"),
+                         StringFormat("%s | Sweep=%s | OB=%d | SMT=%d",
+                                      FUT_KillzoneName(kzId), setup.sweepLabel,
+                                      (int)setup.fvg.hasOBConfluence, (int)setup.hasSMT),
+                         StringFormat("{\"kz\":\"%s\",\"sweep\":\"%s\",\"ob\":%s,\"smt\":%s,\"fvg_units\":%.2f,\"atr_units\":%.2f}",
+                                      FUT_KillzoneName(kzId), setup.sweepLabel,
+                                      (setup.fvg.hasOBConfluence ? "true" : "false"),
+                                      (setup.hasSMT ? "true" : "false"),
+                                      (g_unitSize > 0.0 ? (setup.fvg.zoneHigh - setup.fvg.zoneLow) / g_unitSize : 0.0),
+                                      (g_unitSize > 0.0 ? g_lastATR / g_unitSize : 0.0)));
       return;
    }
 
    SubmitOrder(setup, pools, g_lastATR, expiryTime, false);
 }
 
-void ProcessRetestConfirmation(const double atrVal)
+void ProcessRetestConfirmation(const double atrVal, const MqlDateTime &nyNow, const int currentKZId)
 {
    g_retestBarsWaited++;
-   if(g_retestBarsWaited > InpPendingExpiryBars ||
+   int curNYMins = FUT_NYMinutesOfDay(nyNow);
+
+   if((InpSkipNYLunch && FUT_IsNYLunchMin(curNYMins)) ||
+      (InpCancelOutsideKZ && InpUseKillzones && currentKZId == 0) ||
+      IsTooCloseToEODFlatten(nyNow) ||
+      g_retestBarsWaited > InpPendingExpiryBars ||
       (g_pendingExpiryTime > 0 && TimeCurrent() >= g_pendingExpiryTime))
    {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (g_activeRetest.direction > 0 ? "BUY" : "SELL"), "RETEST_EXPIRED_OR_LUNCH");
       g_activeRetest.valid = false;
       return;
    }
@@ -592,15 +711,20 @@ void ProcessRetestConfirmation(const double atrVal)
       return;
    }
 
-   double o1 = iOpen(_Symbol, _Period, 1);
-   double h1 = iHigh(_Symbol, _Period, 1);
-   double l1 = iLow(_Symbol,  _Period, 1);
+   double o1 = iOpen(_Symbol,  _Period, 1);
+   double h1 = iHigh(_Symbol,  _Period, 1);
+   double l1 = iLow(_Symbol,   _Period, 1);
    double c1 = iClose(_Symbol, _Period, 1);
    int dir   = g_activeRetest.direction;
+
+   if(dir > 0 && h1 > g_activeRetest.rangeHigh) g_activeRetest.rangeHigh = h1;
+   if(dir < 0 && l1 < g_activeRetest.rangeLow)  g_activeRetest.rangeLow  = l1;
 
    if((dir > 0 && (c1 < g_activeRetest.fvg.zoneLow  || l1 < g_activeRetest.sweepExtreme)) ||
       (dir < 0 && (c1 > g_activeRetest.fvg.zoneHigh || h1 > g_activeRetest.sweepExtreme)))
    {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), "FVG_OR_SWEEP_INVALIDATED");
       g_activeRetest.valid = false;
       return;
    }
@@ -612,6 +736,18 @@ void ProcessRetestConfirmation(const double atrVal)
       retested = true;
 
    if(!retested) return;
+
+   double fvgSpan   = MathMax(g_activeRetest.fvg.zoneHigh - g_activeRetest.fvg.zoneLow,
+                              SymbolInfoDouble(_Symbol, SYMBOL_POINT));
+   double chaseDist = (dir > 0) ? (c1 - g_activeRetest.fvg.zoneHigh)
+                                : (g_activeRetest.fvg.zoneLow - c1);
+   double maxChase  = MathMin(MathMax(fvgSpan * InpMaxRetestChaseFVG, atrVal * 1.00), atrVal * 1.45);
+   if(InpMaxRetestChaseFVG > 0.0 && chaseDist > maxChase)
+      return;
+
+   if(!FUT_CheckRetestDealingRange(dir, c1, g_activeRetest.rangeLow, g_activeRetest.rangeHigh,
+                                   InpRequirePremiumDisc))
+      return;
 
    string newsEv = "";
    if(g_news.IsNewsBlackout(TimeCurrent(), newsEv))
@@ -626,7 +762,8 @@ void ProcessRetestConfirmation(const double atrVal)
                              InpUsePDHL, InpUsePWHL, InpUseOvernightHL, InpUseOpeningRangeHL,
                              InpUseLondonHL, InpUseNYAMAndLunchHL,
                              InpUseSwingLiquidity, InpSwingLookbackBars,
-                             InpSwingLeft, InpSwingRight, pools);
+                             InpSwingLeft, InpSwingRight, pools,
+                             InpStructureTF, InpUseEQHL, InpEQHLToleranceATR);
 
    SubmitOrder(g_activeRetest, pools, atrVal, 0, true);
    g_activeRetest.valid = false;
@@ -678,6 +815,19 @@ void SubmitOrder(const SFUT_Setup &setup, const SFUT_LiquidityPool &pools[],
       entryPrice = (dir > 0) ? ask : bid;
    }
 
+   if(!forceMarket)
+   {
+      if(!FUT_CheckDealingRange(dir, entryPrice, setup.rangeLow, setup.rangeHigh,
+                                InpRequirePremiumDisc, InpRequireOTE))
+         return;
+   }
+   else
+   {
+      if(!FUT_CheckRetestDealingRange(dir, entryPrice, setup.rangeLow, setup.rangeHigh,
+                                      InpRequirePremiumDisc))
+         return;
+   }
+
    double slBuf   = atrVal * InpSLBufferATR;
    double slPrice = 0.0;
    if(InpSLMode == FUT_SL_SWEEP_EXTREME)
@@ -691,26 +841,57 @@ void SubmitOrder(const SFUT_Setup &setup, const SFUT_LiquidityPool &pools[],
    if(slDist <= 0.0) return;
 
    double minSLDist = MathMax(InpMinSLUnits * g_unitSize, minStop);
+   double minATRSL  = (InpMinSLATR > 0.0 && atrVal > 0.0) ? (atrVal * InpMinSLATR) : 0.0;
+   if((minATRSL > 0.0 && slDist < minATRSL) || slDist < minSLDist * 0.70)
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"),
+                         StringFormat("SL_MICRO_CHOP: %.1fu (%.2fx ATR)", slDist / g_unitSize, (atrVal > 0.0 ? slDist / atrVal : 0.0)));
+      return;
+   }
    if(slDist < minSLDist) slDist = minSLDist;
 
    if(InpMaxSLUnits > 0.0 && slDist > (InpMaxSLUnits * g_unitSize))
    {
       PrintFormat("[FUT22 SKIP] SL %.1f units > MaxSLUnits %.1f.", slDist / g_unitSize, InpMaxSLUnits);
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), StringFormat("SL_UNITS_CAP: %.1f > %.1f", slDist / g_unitSize, InpMaxSLUnits));
       return;
    }
-   if(InpMaxSLATR > 0.0 && slDist > (atrVal * InpMaxSLATR))
+   if(InpMaxSLATR > 0.0 && atrVal > 0.0 && slDist > (atrVal * InpMaxSLATR))
    {
       PrintFormat("[FUT22 SKIP] SL %.2fx ATR > MaxSLATR %.2f.", slDist / atrVal, InpMaxSLATR);
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), StringFormat("SL_ATR_CAP: %.2f > %.2f", slDist / atrVal, InpMaxSLATR));
       return;
    }
 
    slPrice = NormalizeDouble((dir > 0) ? (entryPrice - slDist) : (entryPrice + slDist), digits);
 
+   // Unswept Major Opposing Barrier Veto
+   string blockPool = "";
+   if(FUT_HasBlockingMajorBarrier(dir, entryPrice, slDist, InpMinMajorBarrierRR, pools, blockPool))
+   {
+      PrintFormat("[FUT22 SKIP] Unswept major opposing pool %s blocks path (< %.2fR).", blockPool, InpMinMajorBarrierRR);
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), "BARRIER_VETO: " + blockPool);
+      return;
+   }
+
    double spreadUnits = FUT_GetSpreadInUnits(_Symbol, g_unitSize);
-   if(InpMaxSpreadUnits > 0.0 && spreadUnits > InpMaxSpreadUnits) return;
+   if(InpMaxSpreadUnits > 0.0 && spreadUnits > InpMaxSpreadUnits)
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), StringFormat("SPREAD_TOO_WIDE: %.2f > %.2f", spreadUnits, InpMaxSpreadUnits));
+      return;
+   }
    double slUnits = slDist / g_unitSize;
    if(InpMaxSpreadToSLPct > 0.0 && slUnits > 0.0 && ((spreadUnits / slUnits) * 100.0) > InpMaxSpreadToSLPct)
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), StringFormat("SPREAD_SL_RATIO: %.1f%%", (spreadUnits / slUnits) * 100.0));
       return;
+   }
 
    double tpDist = slDist * InpDefaultRR;
    string tpTag  = "RR";
@@ -749,16 +930,28 @@ void SubmitOrder(const SFUT_Setup &setup, const SFUT_LiquidityPool &pools[],
    if(ok)
    {
       g_lastEntryBarTime = g_lastBarTime;
-      PrintFormat("[FUT22 %s OK] %s %.2f %s @ %.2f | SL=%.2f (%.1fu) | TP=%.2f (%s %.2fR) | Sweep=%s | MSS=%.2f | Ret=%u",
+      ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
+      double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
+      PrintFormat("[FUT22 %s OK] %s %.2f %s @ %.2f | SL=%.2f (%.1fu) | TP=%.2f (%s %.2fR) | Sweep=%s | MSS=%.2f | OB=%d SMT=%d | Ret=%u",
                   (useMarket ? "MKT" : "LIMIT"), (dir > 0 ? "BUY" : "SELL"), lots, _Symbol,
-                  entryPrice, slPrice, slUnits, tpPrice, tpTag, tpDist / slDist,
-                  setup.sweepLabel, setup.mssLevel, g_trade.ResultRetcode());
+                  fillP, slPrice, slUnits, tpPrice, tpTag, tpDist / slDist,
+                  setup.sweepLabel, setup.mssLevel, (int)setup.fvg.hasOBConfluence,
+                  (int)setup.hasSMT, g_trade.ResultRetcode());
+      BotBridge_LogTradeOpen(InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period, tk,
+                             (useMarket ? (dir > 0 ? "BUY" : "SELL") : (dir > 0 ? "BUY_LIMIT" : "SELL_LIMIT")),
+                             lots, entryPrice, fillP, slPrice, tpPrice, spreadUnits, atrVal,
+                             StringFormat("Sweep=%s | TP=%s | OB=%d | SMT=%d | %s",
+                                          setup.sweepLabel, tpTag, (int)setup.fvg.hasOBConfluence,
+                                          (int)setup.hasSMT, InpTradeComment));
    }
    else
    {
       PrintFormat("[FUT22 ERR] %s %.2f %s @ %.2f | Ret=%u (%s)",
                   (dir > 0 ? "BUY" : "SELL"), lots, _Symbol, entryPrice,
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+      BotBridge_LogEvent("ORDER_ERROR", InpMagicNumber, "ICT_Futures_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"),
+                         StringFormat("Ret=%u %s", g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription()));
    }
 }
 
@@ -779,12 +972,13 @@ void UpdateChartHUD()
 
    string accType = (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL) ? "LIVE" : "DEMO/TEST";
    string hud = StringFormat(
-      "%s v1.10 [%s] | %s %s (Unit=%.2f)\n"
+      "%s v1.22 [%s] | %s %s (Struct=%s, SMT=%s)\n"
       "NY Time: %02d:%02d (%s) | KZ: %s | Bias: %s | EOD Flat: %02d:%02d\n"
       "News: %s\n"
       "ATR: %.1f u | Spread: %.2f u | Pending: %d | Open: %d\n"
       "Trades Today: %d/%d | Consec Loss: %d/%d | Daily P&L: %.2f%% %s",
-      InpTradeComment, accType, _Symbol, EnumToString(_Period), g_unitSize,
+      InpTradeComment, accType, _Symbol, EnumToString(_Period),
+      EnumToString(InpStructureTF), (StringLen(g_smtSymbol) > 0 ? g_smtSymbol : "OFF"),
       ny.hour, ny.min, (FUT_IsNewYorkDST_UTC(FUT_BrokerToUTC(TimeCurrent(), g_tcfg)) ? "EDT" : "EST"),
       FUT_KillzoneName(kzId), biasStr, InpFlattenHourNY, InpFlattenMinNY,
       g_news.GetHUDStatus(TimeCurrent()),
@@ -793,7 +987,7 @@ void UpdateChartHUD()
       FUT_CountSymbolPendingOrders(_Symbol, InpMagicNumber),
       FUT_CountSymbolPositions(_Symbol, InpMagicNumber),
       tradesToday, InpMaxTradesPerDay, consecLosses, InpMaxConsecLossesDay,
-      dailyPnLPct, (g_dailyHalted ? "[" + g_haltReason + "]" : "[ACTIVE]")
+      dailyPnLPct, (BotBridge_IsPaused(InpMagicNumber) ? "[PAUSED BY DASHBOARD]" : (g_dailyHalted ? "[" + g_haltReason + "]" : "[ACTIVE]"))
    );
    Comment(hud);
 }

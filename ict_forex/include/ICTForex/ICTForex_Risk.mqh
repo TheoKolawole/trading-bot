@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
-//|                                                     ICTForex_Risk.mqh |
-//|   Institutional Risk, Order Sizing, Partial TP, Break-Even,      |
-//|   Trailing Stop, Pending Order Lifecycle & Circuit Breakers      |
+//|                                                ICTForex_Risk.mqh |
+//|   Institutional Risk, Order Sizing, Persistent Initial-1R        |
+//|   Partial TP / Break-Even / Trailing, Pending Lifecycle & Guards |
 //+------------------------------------------------------------------+
 #ifndef __ICT_RISK_MQH__
 #define __ICT_RISK_MQH__
@@ -9,7 +9,7 @@
 #include <Trade\Trade.mqh>
 
 //+------------------------------------------------------------------+
-//| Shared Risk & Execution Enums                                    |
+//| Shared Risk & Execution Enums (100% Backward-Compatible IDs)     |
 //+------------------------------------------------------------------+
 enum ENUM_ICT_LOT_MODE
 {
@@ -20,7 +20,7 @@ enum ENUM_ICT_LOT_MODE
 enum ENUM_ICT_ENTRY_STYLE
 {
    ICT_ENTRY_LIMIT_ORDER  = 0, // Pending Limit Order into FVG (Classic ICT)
-   ICT_ENTRY_RETEST_CLOSE = 1  // Market Order on Confirmed Closed-Bar Retest
+   ICT_ENTRY_RETEST_CLOSE = 1  // Market Order on Confirmed Capped Closed-Bar Retest
 };
 
 enum ENUM_ICT_FVG_PRICE
@@ -33,7 +33,7 @@ enum ENUM_ICT_FVG_PRICE
 enum ENUM_ICT_TP_MODE
 {
    ICT_TP_FIXED_RR           = 0, // Fixed Risk-to-Reward Multiple
-   ICT_TP_OPPOSING_LIQUIDITY = 1  // Opposing Liquidity Pool (Fallback to Fixed R:R)
+   ICT_TP_OPPOSING_LIQUIDITY = 1  // Unswept Opposing Liquidity Pool (Fallback to Fixed R:R)
 };
 
 enum ENUM_ICT_SL_MODE
@@ -45,10 +45,25 @@ enum ENUM_ICT_SL_MODE
 
 enum ENUM_ICT_BIAS_MODE
 {
-   ICT_BIAS_NONE             = 0, // Neutral (Trade Both Directions on Sweep + MSS)
-   ICT_BIAS_HTF_EMA          = 1, // Higher-Timeframe 20/50 EMA Trend Bias
-   ICT_BIAS_MIDNIGHT_OPEN    = 2, // NY Midnight Open (Buy Below / Sell Above)
-   ICT_BIAS_HTF_AND_MIDNIGHT = 3  // Both HTF EMA Trend & NY Midnight Open
+   ICT_BIAS_NONE                = 0, // Neutral (Trade Both Directions on Sweep + MSS)
+   ICT_BIAS_HTF_EMA             = 1, // Higher-Timeframe 20/50 EMA Trend Bias
+   ICT_BIAS_MIDNIGHT_OPEN       = 2, // NY Midnight Open (Buy Below / Sell Above)
+   ICT_BIAS_HTF_AND_MIDNIGHT    = 3, // Both HTF EMA Trend & NY Midnight Open
+   ICT_BIAS_HTF_STRUCTURE       = 4, // Authentic ICT HTF Market Structure & IRL<->ERL Flow
+   ICT_BIAS_STRUCT_AND_MIDNIGHT = 5  // Both ICT HTF Structure & NY Midnight Open
+};
+
+enum ENUM_ICT_SMT_MODE
+{
+   ICT_SMT_OFF           = 0, // Disabled
+   ICT_SMT_LIVE_TAG      = 1, // Tag SMT Confluence on Live/Demo HUD & Bridge (0 Tester Overhead)
+   ICT_SMT_STRICT_FILTER = 2  // Require Cross-Pair SMT Divergence (EURUSD<->GBPUSD)
+};
+
+struct SICT_PositionRiskMemo
+{
+   ulong  ticket;
+   double initialOneR;
 };
 
 //+------------------------------------------------------------------+
@@ -217,8 +232,6 @@ void ICT_CloseAllSymbolPositions(CTrade &trade, const string symbol, const ulong
 
 //+------------------------------------------------------------------+
 //| Cancel Pending Limit Orders if Target Hit Pre-Fill or Expired    |
-//| (Classic ICT rule: if Draw-on-Liquidity hits before FVG fills,   |
-//|  the setup is invalidated and the limit order must be canceled)  |
 //+------------------------------------------------------------------+
 void ICT_ManagePendingOrderInvalidation(CTrade &trade, const string symbol, const ulong magic,
                                         const double invalidateAtRR, const datetime maxOrderTime)
@@ -234,13 +247,11 @@ void ICT_ManagePendingOrderInvalidation(CTrade &trade, const string symbol, cons
       if(OrderGetString(ORDER_SYMBOL) != symbol) continue;
       if((ulong)OrderGetInteger(ORDER_MAGIC) != magic) continue;
 
-      long     oType  = OrderGetInteger(ORDER_TYPE);
-      double   oPrice = OrderGetDouble(ORDER_PRICE_OPEN);
-      double   oSL    = OrderGetDouble(ORDER_SL);
-      double   oTP    = OrderGetDouble(ORDER_TP);
-      datetime oTime  = (datetime)OrderGetInteger(ORDER_TIME_SETUP);
+      long   oType  = OrderGetInteger(ORDER_TYPE);
+      double oPrice = OrderGetDouble(ORDER_PRICE_OPEN);
+      double oSL    = OrderGetDouble(ORDER_SL);
+      double oTP    = OrderGetDouble(ORDER_TP);
 
-      // 1. Time expiry check
       if(maxOrderTime > 0 && TimeCurrent() >= maxOrderTime)
       {
          trade.OrderDelete(ticket);
@@ -392,8 +403,8 @@ void ICT_GetDailySymbolStats(const string symbol, const ulong magic,
 }
 
 //+------------------------------------------------------------------+
-//| Open Position Management: Partial TP (once per ticket) +         |
-//| R-Multiple Break-Even + Optional ATR Trailing Stop               |
+//| Open Position Management: Persistent Initial-1R Memo +           |
+//| Partial TP (once per ticket) + Break-Even + ATR Trailing Stop    |
 //+------------------------------------------------------------------+
 bool ICT_WasPartialDone(const ulong &doneTickets[], const ulong ticket)
 {
@@ -408,13 +419,53 @@ void ICT_MarkPartialDone(ulong &doneTickets[], const ulong ticket)
    int n = ArraySize(doneTickets);
    if(n > 64)
    {
-      // Keep ring small
       for(int i = 0; i < n - 1; i++) doneTickets[i] = doneTickets[i + 1];
       doneTickets[n - 1] = ticket;
       return;
    }
    ArrayResize(doneTickets, n + 1);
    doneTickets[n] = ticket;
+}
+
+double ICT_ResolveInitialOneR(const ulong ticket, const long posType,
+                              const double openPrice, const double currentSL,
+                              const double currentTP, const double atrVal)
+{
+   static SICT_PositionRiskMemo s_memos[];
+   int n = ArraySize(s_memos);
+
+   for(int i = 0; i < n; i++)
+   {
+      if(s_memos[i].ticket == ticket && s_memos[i].initialOneR > 0.0)
+         return(s_memos[i].initialOneR);
+   }
+
+   double oneR = 0.0;
+   if(posType == POSITION_TYPE_BUY && currentSL > 0.0 && currentSL < openPrice)
+      oneR = openPrice - currentSL;
+   else if(posType == POSITION_TYPE_SELL && currentSL > openPrice)
+      oneR = currentSL - openPrice;
+   else if(currentTP > 0.0 && MathAbs(currentTP - openPrice) > 0.0)
+      oneR = MathAbs(currentTP - openPrice) / 2.2; // Restart fallback after BE move
+   else if(atrVal > 0.0)
+      oneR = atrVal * 1.5;
+
+   if(oneR > 0.0)
+   {
+      if(n >= 64)
+      {
+         for(int i = 0; i < n - 1; i++) s_memos[i] = s_memos[i + 1];
+         s_memos[n - 1].ticket      = ticket;
+         s_memos[n - 1].initialOneR = oneR;
+      }
+      else
+      {
+         ArrayResize(s_memos, n + 1);
+         s_memos[n].ticket      = ticket;
+         s_memos[n].initialOneR = oneR;
+      }
+   }
+   return(oneR);
 }
 
 void ICT_ManageOpenPositions(CTrade &trade, const string symbol, const ulong magic,
@@ -453,15 +504,7 @@ void ICT_ManageOpenPositions(CTrade &trade, const string symbol, const ulong mag
       double currentTP = PositionGetDouble(POSITION_TP);
       double volume    = PositionGetDouble(POSITION_VOLUME);
 
-      // Estimate initial 1R distance from openPrice -> SL (if SL already trailed past entry, fall back to TP/2 or ATR)
-      double oneR = 0.0;
-      if(posType == POSITION_TYPE_BUY && currentSL > 0.0 && currentSL < openPrice)
-         oneR = openPrice - currentSL;
-      else if(posType == POSITION_TYPE_SELL && currentSL > openPrice)
-         oneR = currentSL - openPrice;
-      else if(atrVal > 0.0)
-         oneR = atrVal * 1.5;
-
+      double oneR = ICT_ResolveInitialOneR(ticket, posType, openPrice, currentSL, currentTP, atrVal);
       if(oneR <= 0.0) continue;
 
       double profitDist = (posType == POSITION_TYPE_BUY) ? (bid - openPrice) : (openPrice - ask);
@@ -486,7 +529,6 @@ void ICT_ManageOpenPositions(CTrade &trade, const string symbol, const ulong mag
          }
          else
          {
-            // Volume too small to split cleanly; mark done so we don't retry every tick
             ICT_MarkPartialDone(partialDoneTickets, ticket);
          }
       }

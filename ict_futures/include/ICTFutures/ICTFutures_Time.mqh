@@ -1,8 +1,8 @@
 //+------------------------------------------------------------------+
 //|                                              ICTFutures_Time.mqh |
 //|   Exact Broker -> UTC -> America/New_York (EST/EDT) Time Engine  |
-//|    RTH Open (09:30), 08:30 Macro, Overnight Globex, NY Lunch,    |
-//|      Silver Bullet Windows, Futures Killzones & EOD Flatten      |
+//|   RTH Open (09:30), 08:30 Macro, Overnight Globex, NY Lunch,     |
+//|   17:00-NY Trading Day PDH/PDL, ICT Macros, SB & EOD Flatten     |
 //+------------------------------------------------------------------+
 #ifndef __ICT_FUTURES_TIME_MQH__
 #define __ICT_FUTURES_TIME_MQH__
@@ -140,11 +140,26 @@ int FUT_NYDayKey(const MqlDateTime &ny)
    return(ny.year * 10000 + ny.mon * 100 + ny.day);
 }
 
+// CME Globex Trading Day runs 17:00/18:00 NY -> 17:00 NY.
+// Shifting NY time by +7h maps [Sun 17:00 NY .. Mon 16:59 NY] cleanly to Monday's YYYYMMDD key.
+int FUT_NYTradingDayKey(const datetime brokerTime, const SFUT_TimeConfig &cfg)
+{
+   datetime nyShifted = FUT_BrokerToNY(brokerTime, cfg) + (datetime)(7 * 3600);
+   MqlDateTime dt;
+   TimeToStruct(nyShifted, dt);
+   return(dt.year * 10000 + dt.mon * 100 + dt.day);
+}
+
 bool FUT_IsTimeInRangeMin(const int mins, const int startMin, const int endMin)
 {
    if(startMin <= endMin)
       return(mins >= startMin && mins < endMin);
    return(mins >= startMin || mins < endMin);
+}
+
+bool FUT_IsNYLunchMin(const int mins)
+{
+   return(mins >= (12 * 60) && mins < (13 * 60 + 30));
 }
 
 //+------------------------------------------------------------------+
@@ -176,9 +191,6 @@ string FUT_SilverBulletWindowName(const int winId)
 
 //+------------------------------------------------------------------+
 //| Futures Killzones (NY Time)                                      |
-//| 1 = London (02:00-05:00 NY)                                      |
-//| 2 = NY AM Equities/Macro (configurable, e.g. 09:30-12:00 NY)     |
-//| 3 = NY PM Equities (configurable, e.g. 13:30-15:45 NY)           |
 //+------------------------------------------------------------------+
 int FUT_GetKillzoneId(const MqlDateTime &ny,
                       const bool allowLondonKZ, const int lonStartMin,  const int lonEndMin,
@@ -187,7 +199,7 @@ int FUT_GetKillzoneId(const MqlDateTime &ny,
                       const bool skipNYLunch)
 {
    int m = FUT_NYMinutesOfDay(ny);
-   if(skipNYLunch && m >= (12 * 60) && m < (13 * 60 + 30))
+   if(skipNYLunch && FUT_IsNYLunchMin(m))
       return(0);
 
    if(allowLondonKZ && FUT_IsTimeInRangeMin(m, lonStartMin,  lonEndMin))  return(1);
@@ -208,8 +220,26 @@ string FUT_KillzoneName(const int kzId)
 }
 
 //+------------------------------------------------------------------+
+//| ICT Equity & Gold Algorithmic Macro Windows (NY Time)            |
+//| London Gold: 02:30-03:30, 04:00-04:30 NY                         |
+//| NY AM RTH:   08:20-08:40, 09:35-10:30, 10:50-11:10 NY            |
+//| NY PM RTH:   13:30-14:00, 15:00-15:45 (MOC Power Hour) NY        |
+//+------------------------------------------------------------------+
+bool FUT_IsInMacroWindow(const MqlDateTime &ny)
+{
+   int m = FUT_NYMinutesOfDay(ny);
+   if(m >= (2 * 60 + 30)  && m <= (3 * 60 + 30))  return(true);
+   if(m >= (4 * 60)       && m <= (4 * 60 + 30))  return(true);
+   if(m >= (8 * 60 + 20)  && m <= (8 * 60 + 40))  return(true);
+   if(m >= (9 * 60 + 35)  && m <= (10 * 60 + 30)) return(true);
+   if(m >= (10 * 60 + 50) && m <= (11 * 60 + 10)) return(true);
+   if(m >= (13 * 60 + 30) && m <= (14 * 60))      return(true);
+   if(m >= (15 * 60)      && m <= (15 * 60 + 45)) return(true);
+   return(false);
+}
+
+//+------------------------------------------------------------------+
 //| Find Open Price of First Closed Bar At/After Target NY Minute    |
-//| on Current NY Day (00:00 Midnight, 08:30 Macro, or 09:30 RTH)    |
 //+------------------------------------------------------------------+
 double FUT_GetNYReferenceOpen(const string symbol, const ENUM_TIMEFRAMES tf,
                               const datetime currentBrokerTime, const SFUT_TimeConfig &cfg,
@@ -251,25 +281,91 @@ double FUT_GetNYReferenceOpen(const string symbol, const ENUM_TIMEFRAMES tf,
 }
 
 //+------------------------------------------------------------------+
-//| Extract Most Recent COMPLETED NY Session Range (Zero Lookahead)  |
-//| Examples:                                                        |
-//|  - Overnight Globex (ONH/ONL): 18:00 (1080) -> 09:30 (570)       |
-//|  - Opening Range (ORH/ORL):    09:30 (570)  -> 10:00 (600)       |
-//|  - NY AM Session:              09:30 (570)  -> 12:00 (720)       |
-//|  - NY Lunch Range:             12:00 (720)  -> 13:30 (810)       |
-//|  - London Session:             02:00 (120)  -> 05:00 (300)       |
-//|  - Asian Session:              20:00 (1200) -> 00:00 (0)         |
+//| Compute True Previous CME/NY Trading Day High/Low (17:00 NY)     |
+//+------------------------------------------------------------------+
+bool FUT_GetPreviousNYTradingDayHL(const string symbol,
+                                   const datetime currentBrokerTime, const SFUT_TimeConfig &cfg,
+                                   double &outPDH, double &outPDL, datetime &outEndBrokerTime)
+{
+   outPDH = 0.0;
+   outPDL = 0.0;
+   outEndBrokerTime = 0;
+
+   int curTDKey  = FUT_NYTradingDayKey(currentBrokerTime, cfg);
+   int prevTDKey = 0;
+   int h1Bars    = Bars(symbol, PERIOD_H1);
+
+   if(h1Bars >= 30)
+   {
+      int maxScan = MathMin(h1Bars - 2, 160);
+      int count   = 0;
+      for(int i = 1; i <= maxScan; i++)
+      {
+         datetime bt = iTime(symbol, PERIOD_H1, i);
+         if(bt == 0) break;
+         int tdKey = FUT_NYTradingDayKey(bt, cfg);
+         if(tdKey == curTDKey)
+            continue;
+
+         if(prevTDKey == 0)
+         {
+            prevTDKey        = tdKey;
+            outPDH           = iHigh(symbol, PERIOD_H1, i);
+            outPDL           = iLow(symbol,  PERIOD_H1, i);
+            outEndBrokerTime = bt + 3600;
+            count            = 1;
+         }
+         else if(tdKey == prevTDKey)
+         {
+            double h = iHigh(symbol, PERIOD_H1, i);
+            double l = iLow(symbol,  PERIOD_H1, i);
+            if(h > outPDH) outPDH = h;
+            if(l < outPDL) outPDL = l;
+            count++;
+         }
+         else
+         {
+            break;
+         }
+      }
+      if(count >= 4 && outPDH > outPDL)
+         return(true);
+   }
+
+   int d1Bars = Bars(symbol, PERIOD_D1);
+   for(int d = 1; d <= MathMin(d1Bars - 2, 5); d++)
+   {
+      datetime dt = iTime(symbol, PERIOD_D1, d);
+      if(dt == 0) break;
+      MqlDateTime mdt;
+      TimeToStruct(dt, mdt);
+      if(mdt.day_of_week == 0) continue;
+      outPDH = iHigh(symbol, PERIOD_D1, d);
+      outPDL = iLow(symbol,  PERIOD_D1, d);
+      outEndBrokerTime = iTime(symbol, PERIOD_D1, d - 1);
+      if(outEndBrokerTime == 0) outEndBrokerTime = dt + 86400;
+      return(outPDH > outPDL);
+   }
+   return(false);
+}
+
+//+------------------------------------------------------------------+
+//| Extract Most Recent COMPLETED Same-Day NY Session Range          |
+//| Prevents yesterday's stale LUNCH_H/L or LONDON_H/L from leaking  |
+//| into today's 10:00 NY AM Silver Bullet or RTH Open!              |
 //+------------------------------------------------------------------+
 bool FUT_GetCompletedNYSessionRange(const string symbol, const ENUM_TIMEFRAMES tf,
                                     const datetime currentBrokerTime, const SFUT_TimeConfig &cfg,
                                     const int startMinNY, const int endMinNY,
-                                    double &outHigh, double &outLow, datetime &outEndBrokerTime)
+                                    double &outHigh, double &outLow, datetime &outEndBrokerTime,
+                                    const bool requireSameNYTradingDay = true)
 {
    outHigh = 0.0;
    outLow  = 0.0;
    outEndBrokerTime = 0;
 
-   int maxBars = MathMin(Bars(symbol, tf) - 2, 2500);
+   int curTDKey = FUT_NYTradingDayKey(currentBrokerTime, cfg);
+   int maxBars  = MathMin(Bars(symbol, tf) - 2, 2500);
    bool inTarget      = false;
    bool skippedActive = false;
    int  barCount      = 0;
@@ -278,6 +374,9 @@ bool FUT_GetCompletedNYSessionRange(const string symbol, const ENUM_TIMEFRAMES t
    {
       datetime bt = iTime(symbol, tf, i);
       if(bt == 0) break;
+
+      if(requireSameNYTradingDay && !inTarget && FUT_NYTradingDayKey(bt, cfg) < curTDKey)
+         break;
 
       MqlDateTime ny;
       TimeToStruct(FUT_BrokerToNY(bt, cfg), ny);
@@ -293,12 +392,17 @@ bool FUT_GetCompletedNYSessionRange(const string symbol, const ENUM_TIMEFRAMES t
       {
          if(inside) continue;
          skippedActive = false;
+         if(requireSameNYTradingDay && FUT_NYTradingDayKey(bt, cfg) < curTDKey)
+            break;
       }
 
       if(inside)
       {
+         if(requireSameNYTradingDay && FUT_NYTradingDayKey(bt, cfg) != curTDKey)
+            break;
+
          double h = iHigh(symbol, tf, i);
-         double l = iLow(symbol, tf, i);
+         double l = iLow(symbol,  tf, i);
          if(!inTarget)
          {
             inTarget         = true;

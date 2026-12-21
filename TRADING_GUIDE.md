@@ -31,9 +31,15 @@ cd /opt/trading-bot
 ```
 Then in MT5 **Navigator**: right-click **Expert Advisors → Refresh**.
 
+### D. Connecting the Web Command Center Dashboard
+To stream live performance, pause/start any EA, track MFE/MAE excursions, and execute manual trades from your phone or browser:
+1. Open **any 1 extra chart** in MT5 (e.g., `EURUSDm H1`).
+2. Drag **`Dashboard_Bridge_EA`** onto that chart, load **`bridge_default.set`**, check **Allow Algo Trading** on the Common tab, and click **OK**.
+3. Keep `Dashboard_Bridge_EA` running on that 1 chart (do not switch its EA) — the dashboard will switch from `BRIDGE: OFFLINE` to **`BRIDGE: LIVE`** within 2 seconds and automatically sync all historical trades, open positions, and live EA heartbeats.
+
 ---
 
-## 2. Master Portfolio Map (All 9 EAs, Zero Magic Collisions)
+## 2. Master Portfolio Map (All 9 EAs + Dashboard Bridge, Zero Magic Collisions)
 
 Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on the same account without them interfering with each other's trades.
 
@@ -48,6 +54,7 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | 2 | `SessionRangeBreakout_EA.mq5` | `session_range_breakout/` | `710100` | Asian/Pre-NY box → London/NY breakout | `M15` | `london_*`, `ny_*.set` (3) |
 | 2 | `DonchianTurtle_EA.mq5` | `donchian_turtle_breakout/` | `720200` | Turtle 20/10 & 55/20 channel breakout | `H1`, `H4` | `turtle_*.set` (3) |
 | 2 | `BollingerRSI_MeanRev_EA.mq5` | `bollinger_rsi_mean_reversion/` | `730300` | Low-ADX Bollinger + RSI range reversion | `M15`, `H1` | `meanrev_*.set` (3) |
+| **★** | **`Dashboard_Bridge_EA.mq5`** | `bridge/` | `900001` | Web Dashboard live bridge, MFE/MAE & manual execution | Any 1 chart | `bridge_default.set` (1) |
 
 ---
 
@@ -137,11 +144,11 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | Input | Applies To | Plain-English Meaning |
 | :--- | :--- | :--- |
 | `InpTradeLondonSB` / `InpTradeNYAMSB` / `InpTradeNYPMSB` | Silver Bullet | Turn on/off the 1-hour windows: London (`03–04 NY`), NY AM (`10–11 NY`), NY PM (`14–15 NY`). |
-| `InpWindowGraceMinutes` | Silver Bullet | Extra minutes after window close (`30`) before canceling an unfilled pending order. |
+| `InpWindowGraceMinutes` | Silver Bullet | Extra minutes after London/NY AM window close (`20`) for fill; NY PM (`14–15 NY`) enforces a hard `15:00 NY` cutoff. |
 | `InpCancelPendingAfterWin` | Silver Bullet | If `true`, cancels unfilled limits once window + grace expires. |
 | `InpMaxTradesPerWindow` | Silver Bullet | Max filled trades per 1-hour SB window (`1` = true Silver Bullet rule). |
 | `InpAvoidFridayNYPM` | Silver Bullet | Skips Friday `14:00–15:00 NY` pre-weekend chop. |
-| `InpUseKillzones` | ICT 2022 | If `true`, restricts new setups to active Killzones. |
+| `InpUseKillzones` / `InpUseICTMacroFilter` | ICT 2022 | Restricts new setups to active Killzones and optional ICT Macro windows (`09:35–10:30`, `15:00–15:45 NY`, etc.). |
 | `InpTradeLondonKZ` / `InpTradeNYAMKZ` / `InpTradeNYPMKZ` | ICT 2022 | Toggle London, NY AM, and NY PM Killzones. |
 | `InpLondonStartHourNY` / `InpLondonEndHourNY` *(Forex)* | Forex ICT 2022 | Killzone start/end hours in NY time (`2`–`5`, `7`–`11`). |
 | `Inp*StartMinNY` / `Inp*EndMinNY` *(Futures)* | Futures ICT 2022 | Minute-of-day in NY time (`120`=`02:00`, `300`=`05:00`, `575`=`09:35`, `720`=`12:00`, `810`=`13:30`, `945`=`15:45`). |
@@ -149,6 +156,7 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | `InpCancelOutsideKZ` | ICT 2022 | Cancel unfilled pending orders if Killzone ends before fill. |
 | `InpAvoidFridayLate` / `InpFridayCutoffHourNY` | ICT 2022 | Blocks new entries after Friday cutoff (`12` = Noon NY). |
 | `InpFlattenBeforeEOD` / `InpFlattenHourNY` / `InpFlattenMinNY` | Futures EAs | Force-closes all positions & cancels orders before CME daily close (default `16:45 NY`). |
+| `InpNoEntryMinsBeforeFlat` | Futures EAs | Blocks opening new trades within `60–90` minutes of EOD flatten so positions aren't chopped at close. |
 
 ### Group C — Liquidity Pools, Sweeps, Displacement, MSS & FVG
 
@@ -158,9 +166,11 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | `InpSweepLookbackBars` | How many closed bars back to search for a recent sweep (`18–24`). | Higher = allows older sweeps. |
 | `InpMinSweepPips` / `InpMinSweepUnits` | Minimum wick pierce beyond the liquidity level to count as a sweep. | Higher = filters tiny 1-tick pokes. |
 | `InpSweepRequireReclaim` | Require the sweep bar (or latest bar) to close back inside the level. | `true` = stricter fakeout confirmation. |
-| `InpUsePDHL` / `InpUsePWHL` | Track Previous Day High/Low and *(ICT 2022)* Previous Week High/Low. | Major institutional liquidity magnets. |
-| `InpUseAsianHL` / `InpUseLondonHL` | Track Asian (`20–00 NY`) and London (`02–05 NY`) session extremes. | Core Forex intraday liquidity pools. |
-| `InpUseOvernightHL` / `InpUseOpeningRangeHL` / `InpUseNYAMAndLunchHL` | *(Futures)* Track Globex Overnight (`18:00–09:30 NY`), `09:30–10:00` Judas Opening Range, and NY AM/Lunch extremes. | Core CME equity index liquidity pools. |
+| `InpUsePDHL` / `InpUsePWHL` | Track True `17:00-NY` Previous Trading Day High/Low (immune to GMT+0 Sunday mini-bars) & Previous Week High/Low. | Major institutional liquidity magnets. |
+| `InpUseAsianHL` / `InpUseLondonHL` | Track same-NY-day completed Asian (`20–00 NY`) and London (`02–05 NY`) session extremes. | Core Forex intraday liquidity pools. |
+| `InpUseOvernightHL` / `InpUseOpeningRangeHL` / `InpUseNYAMAndLunchHL` | *(Futures)* Track same-NY-day Globex Overnight (`18:00–09:30 NY`), `09:30–10:00` Opening Range, and NY AM/Lunch extremes. | Core CME equity index liquidity pools. |
+| `InpStructureTF` / `InpUseEQHL` / `InpEQHLToleranceATR` | Collect structural swings & **Relative Equal Highs/Lows (`EQH`/`EQL`)** (`0` = current chart TF recommended on `M5`; set `15` for stricter `M15` swing filtering). | Captures retail double-top/bottom stop clusters (`EQH`/`EQL`) as magnets/targets without choking `M5` trade flow. |
+| `InpSMTMode` / `InpSMTSymbol` | Cross-pair **Smart Money Technique (`SMT`)** divergence (`EURUSDm`<->`GBPUSDm`, `USTECm`<->`US500m`): `0`=Off, `1`=Live Tag, `2`=Strict Filter. | Premier institutional accumulation/distribution confirmation. |
 | `InpUseSwingLiquidity` / `InpSwingLookbackBars` / `InpSwingLeft` / `InpSwingRight` | Track confirmed fractal swing highs/lows (`Left=2, Right=2` = non-repainting 5-bar fractal). | Smaller Left/Right = more swings detected. |
 | `InpRequireMSS` / `InpMSSMaxLookbackBars` | Require a closed candle break of the opposing confirmed swing (`MSS`). | Core ICT structure shift check. |
 | `InpMinDispBodyATR` | Minimum middle-candle body size as a multiple of `ATR(14)` (`0.75–0.90`). | Lower (`0.60`) = more trades; higher = only explosive moves. |
@@ -173,8 +183,8 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 
 | Input | Exact `.set` Enum Values |
 | :--- | :--- |
-| `InpBiasMode` *(Forex)* | `0` = **None (Neutral)**, `1` = **HTF EMA**, `2` = **NY Midnight Open (`00:00 NY`)**, `3` = **HTF EMA + NY Midnight** |
-| `InpBiasMode` *(Futures)* | `0` = **None**, `1` = **HTF EMA**, `2` = **NY Midnight**, `3` = **NY `08:30` Open**, `4` = **NY `09:30` Open**, `5` = **HTF EMA + `08:30` Open** |
+| `InpBiasMode` *(Forex)* | `0` = **None**, `1` = **HTF EMA**, `2` = **NY Midnight Open**, `3` = **HTF EMA + Midnight**, **`4` = ICT HTF Structure**, **`5` = ICT Structure + Midnight** |
+| `InpBiasMode` *(Futures)* | `0` = **None**, `1` = **HTF EMA**, `2` = **NY Midnight**, `3` = **NY `08:30`**, `4` = **NY `09:30`**, `5` = **EMA + `08:30`**, **`6` = ICT HTF Structure**, **`7` = ICT Structure + `08:30`** |
 | `InpBiasHTF` | Higher timeframe for EMA bias (`16385` = `H1`, `16388` = `H4`). |
 | `InpBiasFastEMA` / `InpBiasSlowEMA` | Fast/Slow EMAs on `InpBiasHTF` (default `20` / `50`). |
 | `InpBiasRequireTrend200` *(ICT 2022)* | If `true`, also requires price aligned with HTF `200 EMA`. |
@@ -186,12 +196,14 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | `InpEntryStyle` | `0` = **Limit Order** (pending limit sitting in FVG), `1` = **Retest-Close** *(waits for closed rejection candle into FVG — proven stronger in your tests!)*. |
 | `InpFVGEntryPrice` | Used for Limit Orders: `0` = **Near Edge** (highest fill rate), `1` = **50% CE** (best R:R, fewest fills), `2` = **25% Inside FVG** (balanced). |
 | `InpRetestExpiryBars` / `InpPendingExpiryBars` | Max `M5` bars to wait for an armed retest or pending limit before expiring (`10–12` bars = `50–60` min on `M5`). |
+| `InpMaxRetestChaseFVG` | Retest-Close anti-chase cap (`1.50` = keeps strong momentum rejections `<= 1.5× FVG` / `1.0× ATR`, rejects extreme runaway chases `> 1.45× ATR` or `> 70%` of the dealing range). |
 | `InpInvalidatePreFillRR` | Cancels an unfilled setup if price already ran `1.5R` toward target before retracing (`0` = off). Prevents chasing stale FVGs. |
 | `InpSLMode` | `0` = **Sweep Extreme** *(widest, safest — used in all Retest presets)*, `1` = **FVG Candle 1 Extreme** (tighter), `2` = **ATR Multiple**. |
 | `InpSLBufferATR` / `InpSLATRMultiple` | Extra stop buffer beyond structure (`0.20 × ATR`), or pure ATR multiplier if `InpSLMode = 2`. |
-| `InpMinSLPips` / `InpMaxSLPips` *(Forex)* | Rejects setups with stops too tight (`<6–10p`) or too huge (`>35–60p`). |
-| `InpMinSLUnits` / `InpMaxSLUnits` / `InpMaxSLATR` *(Futures)* | `InpMaxSLUnits = 0.0` disables the fixed handle cap so **`InpMaxSLATR` (`4.0–4.5× ATR`)** adapts dynamically to index price levels. |
-| `InpTPMode` | `0` = **Fixed R:R** (`InpDefaultRR`), `1` = **Opposing Liquidity Pool** (targets nearest PDH/PDL/Session/Swing within `[MinLiquidityRR, MaxLiquidityRR]`, else falls back to `InpDefaultRR`). |
+| `InpMinSLPips` / `InpMaxSLPips` / `InpMaxSLATR` *(Forex)* | Skips micro-noise stops (`< 70%` of MinSL) and oversized stops (`> MaxSLPips` or `> 4.5× ATR`). |
+| `InpMinSLUnits` / `InpMinSLATR` / `InpMaxSLUnits` / `InpMaxSLATR` *(Futures)* | `InpMinSLATR` (`0.75–0.80× ATR`) filters tight index micro-chop; `InpMaxSLATR` (`4.0–4.5× ATR`) scales ceiling dynamically. |
+| `InpTPMode` | `0` = **Fixed R:R** (`InpDefaultRR`), `1` = **Unswept Opposing Liquidity Pool** (targets nearest unswept PDH/PDL/EQH/EQL/Session/Swing within `[MinLiquidityRR, MaxLiquidityRR]`). |
+| `InpRequireOpposingDOL` / `InpMinMajorBarrierRR` | Optional pre-entry unswept `DOL` requirement + **Major Barrier Veto** (`1.10R` skips entries blocked directly ahead by unswept `PDH/PDL/ONH/EQH`). |
 | `InpDefaultRR` | Default Reward-to-Risk target (`2.2` Silver Bullet, `2.5–3.0` ICT 2022). |
 | `InpMinTargetPips` / `InpMinTargetUnits` *(SB)* | ICT Silver Bullet minimum draw-on-liquidity floor (`10p` Forex, `15h` NQ, `5h` ES/Gold). |
 | `InpMinLiquidityRR` / `InpMaxLiquidityRR` | Acceptable R:R band for opposing liquidity targets (`1.8–3.5R` or `2.0–4.0R`). |
@@ -209,6 +221,7 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | Input | Default | Plain-English Meaning |
 | :--- | :---: | :--- |
 | `InpUseNewsFilter` | `true` | Master toggle for native MT5 Economic Calendar news avoidance. |
+| `InpSmartNewsTiering` | `true` | **Smart 2-Tier Filtering:** Ignores `EIA Crude Oil` & Treasury Auctions on FX/Indices, uses full `-30/+15m` for Tier-1 (`CPI/NFP/FOMC/Rates/PCE/GDP/ISM`) and tight `-10/+5m` for Tier-2 releases. |
 | `InpNewsMinsBefore` | `30` | Minutes **before** a high-impact release to block new entries. |
 | `InpNewsMinsAfter` | `15` | Minutes **after** a release to wait for spreads to normalize. |
 | `InpIncludeMediumNews` | `false` | `false` = Red/High-Impact only (CPI, NFP, FOMC, Rate Decisions); `true` also blocks Orange/Medium events. |

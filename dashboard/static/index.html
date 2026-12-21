@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <title>Trading Bot Command Center</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- LOGIN OVERLAY -->
+  <div id="loginView" class="login-screen">
+    <div class="login-card">
+      <div class="brand-row">
+        <div class="brand-dot"></div>
+        <div>
+          <h1>Trading Command Center</h1>
+          <p class="muted">MT5 Multi-Strategy Portfolio &amp; Execution Desk</p>
+        </div>
+      </div>
+      <form id="loginForm" autocomplete="on">
+        <label>
+          <span>Username</span>
+          <input id="loginUser" type="text" required autocomplete="username" placeholder="admin" />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="loginPass" type="password" required autocomplete="current-password" placeholder="••••••••••••" />
+        </label>
+        <div id="loginError" class="alert-error hidden"></div>
+        <button id="loginBtn" type="submit" class="btn btn-primary btn-block">Sign In</button>
+      </form>
+      <p class="login-foot muted">Protected by PBKDF2 Auth, HttpOnly Cookies &amp; Rate Limiting</p>
+    </div>
+  </div>
+
+  <!-- MAIN APPLICATION SHELL -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand-dot pulse" id="bridgeDot"></div>
+        <div class="brand-title">
+          <strong>MT5 Command Center</strong>
+          <span id="accountMeta" class="muted mono">Connecting to MT5 bridge...</span>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="modeBadge" class="badge badge-demo">DEMO</span>
+        <span id="globalStatusBadge" class="badge badge-ok">ACTIVE</span>
+        <span id="bridgeBadge" class="badge badge-muted">BRIDGE: ...</span>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm" title="Sign Out">Sign Out</button>
+      </div>
+    </header>
+
+    <div class="layout">
+      <nav class="sidebar" id="mainNav">
+        <button class="nav-item active" data-tab="overview">Overview</button>
+        <button class="nav-item" data-tab="controls">EA Control</button>
+        <button class="nav-item" data-tab="trade">Trade Desk</button>
+        <button class="nav-item" data-tab="analytics">Analytics &amp; Learning</button>
+        <button class="nav-item" data-tab="logs">Activity &amp; Audit</button>
+      </nav>
+
+      <main class="content">
+        <!-- Bridge Offline Notice -->
+        <div id="bridgeWarning" class="banner-warn hidden">
+          <div>
+            <strong>MT5 Bridge Offline</strong> — Attach <code>Dashboard_Bridge_EA</code> (<code>bridge_default.set</code>) to any 1 open chart in MT5 with <strong>Algo Trading ON</strong> to enable live streaming, EA pause/start, and trade execution.
+          </div>
+        </div>
+
+        <!-- TAB 1: OVERVIEW -->
+        <section id="tab-overview" class="tab-panel active">
+          <div class="section-head">
+            <h2>Portfolio Overview</h2>
+            <div class="toolbar">
+              <select id="overviewDays" class="select-sm">
+                <option value="7">Last 7 Days</option>
+                <option value="30">Last 30 Days</option>
+                <option value="90" selected>Last 90 Days</option>
+                <option value="365">Last 1 Year</option>
+              </select>
+              <button id="refreshOverviewBtn" class="btn btn-ghost btn-sm">Refresh</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">Balance</span>
+              <strong class="kpi-val mono" id="kpiBalance">--</strong>
+              <span class="kpi-sub mono" id="kpiEquity">Equity: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Floating P&amp;L</span>
+              <strong class="kpi-val mono" id="kpiFloating">--</strong>
+              <span class="kpi-sub mono" id="kpiMargin">Free Margin: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Closed Net P&amp;L</span>
+              <strong class="kpi-val mono" id="kpiNetPnl">--</strong>
+              <span class="kpi-sub mono" id="kpiTotalR">Total R: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Win Rate / PF</span>
+              <strong class="kpi-val mono" id="kpiWinRate">--</strong>
+              <span class="kpi-sub mono" id="kpiPF">Profit Factor: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Expectancy / Max DD</span>
+              <strong class="kpi-val mono" id="kpiExp">--</strong>
+              <span class="kpi-sub mono" id="kpiMaxDD">Max DD: --</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Avg MFE / MAE</span>
+              <strong class="kpi-val mono" id="kpiMfeMae">--</strong>
+              <span class="kpi-sub mono" id="kpiSlip">Avg Slip: --</span>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>Equity &amp; Closed P&amp;L Curve</h3>
+                <span class="muted mono" id="curveSubtitle">Cumulative realized P&amp;L</span>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="equityChart"></canvas>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h3>Strategy Scoreboard</h3>
+                <span class="muted">Realized P&amp;L by Magic Number</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Strategy</th>
+                      <th class="num">Trades</th>
+                      <th class="num">WR</th>
+                      <th class="num">PF</th>
+                      <th class="num">Net P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody id="strategyScoreBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Open Positions (<span id="openPosCount">0</span>)</h3>
+              <span class="muted">Live R, MFE/MAE excursion &amp; quick trade actions</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ticket</th>
+                    <th>Strategy</th>
+                    <th>Symbol</th>
+                    <th>Side</th>
+                    <th class="num">Lots</th>
+                    <th class="num">Open / Cur</th>
+                    <th class="num">SL / TP</th>
+                    <th class="num">R (MFE/MAE)</th>
+                    <th class="num">P&amp;L</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="openPosBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>Pending Orders (<span id="pendingOrdCount">0</span>)</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Ticket</th>
+                      <th>Strategy</th>
+                      <th>Symbol</th>
+                      <th>Type</th>
+                      <th class="num">Price</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pendingOrdBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>Recent Closed Trades</h3>
+                <a class="btn btn-ghost btn-sm" href="/api/trades/export.csv">Export CSV</a>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Exit</th>
+                      <th>Strategy</th>
+                      <th>Sym</th>
+                      <th class="num">R</th>
+                      <th class="num">MFE/MAE</th>
+                      <th class="num">Net P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody id="recentTradesBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: EA CONTROL CENTER -->
+        <section id="tab-controls" class="tab-panel">
+          <div class="section-head">
+            <h2>EA Control Center (All 9 Expert Advisors)</h2>
+            <div class="toolbar">
+              <button id="pauseAllBtn" class="btn btn-warn">Pause All EAs</button>
+              <button id="resumeAllBtn" class="btn btn-success">Resume All EAs</button>
+            </div>
+          </div>
+          <p class="muted mb-16">
+            Pausing an EA blocks all new entries immediately (and persists across MT5 restarts) while safely continuing Break-Even, Trailing, Partial TP, and EOD Flatten management on already-open trades.
+          </p>
+          <div id="eaCardsGrid" class="ea-grid"></div>
+        </section>
+
+        <!-- TAB 3: TRADE EXECUTION DESK -->
+        <section id="tab-trade" class="tab-panel">
+          <div class="section-head">
+            <h2>Manual Trade Execution Desk</h2>
+            <span id="tradeDeskGuardBadge" class="badge badge-demo">DEMO GUARD ACTIVE</span>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>Order Ticket (Magic 900001)</h3>
+                <span id="selectedQuoteBadge" class="mono muted">-- / --</span>
+              </div>
+              <form id="tradeForm" class="trade-form">
+                <div class="form-row">
+                  <label>
+                    <span>Symbol</span>
+                    <select id="tdSymbol"></select>
+                  </label>
+                  <label>
+                    <span>Order Type</span>
+                    <select id="tdOrderType">
+                      <option value="MARKET">Market Execution</option>
+                      <option value="BUY_LIMIT">Buy Limit</option>
+                      <option value="SELL_LIMIT">Sell Limit</option>
+                      <option value="BUY_STOP">Buy Stop</option>
+                      <option value="SELL_STOP">Sell Stop</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div class="side-toggle">
+                  <button type="button" id="sideBuyBtn" class="side-btn buy active">BUY</button>
+                  <button type="button" id="sideSellBtn" class="side-btn sell">SELL</button>
+                </div>
+
+                <div class="form-row">
+                  <label>
+                    <span>Sizing Mode</span>
+                    <select id="tdLotMode">
+                      <option value="RISK_PCT" selected>Auto Risk % of Equity</option>
+                      <option value="FIXED">Fixed Lots</option>
+                    </select>
+                  </label>
+                  <label id="tdRiskWrap">
+                    <span>Risk % (Max 2.0%)</span>
+                    <input id="tdRiskPct" type="number" step="0.05" min="0.05" max="2.0" value="0.50" />
+                  </label>
+                  <label id="tdLotsWrap" class="hidden">
+                    <span>Lot Size</span>
+                    <input id="tdLots" type="number" step="0.01" min="0.01" max="2.0" value="0.05" />
+                  </label>
+                </div>
+
+                <div id="tdEntryWrap" class="form-row hidden">
+                  <label>
+                    <span>Pending Entry Price</span>
+                    <input id="tdEntryPrice" type="number" step="0.00001" placeholder="Required for Limit/Stop" />
+                  </label>
+                </div>
+
+                <div class="form-row">
+                  <label>
+                    <span>Stop Loss (Pips / Handles)</span>
+                    <input id="tdSlPips" type="number" step="0.5" min="0" value="15" />
+                  </label>
+                  <label>
+                    <span>Or Exact SL Price</span>
+                    <input id="tdSlPrice" type="number" step="0.00001" placeholder="Optional override" />
+                  </label>
+                </div>
+
+                <div class="form-row">
+                  <label>
+                    <span>Take Profit (R:R Multiple)</span>
+                    <input id="tdTpRR" type="number" step="0.1" min="0" value="2.2" />
+                  </label>
+                  <label>
+                    <span>Or Exact TP Price</span>
+                    <input id="tdTpPrice" type="number" step="0.00001" placeholder="Optional override" />
+                  </label>
+                </div>
+
+                <label>
+                  <span>Trade Tag / Note</span>
+                  <input id="tdComment" type="text" maxlength="28" value="Dash_Manual" />
+                </label>
+
+                <div class="calc-preview mono" id="tradeCalcPreview">
+                  Est. Risk: -- | SL/TP Preview: --
+                </div>
+
+                <button type="submit" id="submitTradeBtn" class="btn btn-primary btn-block">Review &amp; Execute Trade</button>
+              </form>
+            </div>
+
+            <div class="stack">
+              <div class="card">
+                <div class="card-head">
+                  <h3>Live Market Watch</h3>
+                  <span class="muted">Click any row to load ticket</span>
+                </div>
+                <div class="table-wrap">
+                  <table class="data-table clickable">
+                    <thead>
+                      <tr>
+                        <th>Symbol</th>
+                        <th class="num">Bid</th>
+                        <th class="num">Ask</th>
+                        <th class="num">Spread</th>
+                      </tr>
+                    </thead>
+                    <tbody id="quotesBody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="card card-danger">
+                <div class="card-head">
+                  <h3>Emergency Controls</h3>
+                </div>
+                <p class="muted">
+                  Immediately closes ALL open positions and deletes ALL pending orders across the account (or a single Magic Number).
+                </p>
+                <div class="form-row mt-12">
+                  <input id="flattenConfirmInput" type="text" placeholder="Type FLATTEN to unlock" />
+                  <button id="flattenAllBtn" class="btn btn-danger">Flatten All</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 4: ANALYTICS & ALGORITHM LEARNING -->
+        <section id="tab-analytics" class="tab-panel">
+          <div class="section-head">
+            <h2>Analytics &amp; Algorithm Learning</h2>
+            <div class="toolbar">
+              <select id="anStrategyFilter" class="select-sm">
+                <option value="">All Strategies</option>
+              </select>
+              <select id="anDaysFilter" class="select-sm">
+                <option value="30">30 Days</option>
+                <option value="90">90 Days</option>
+                <option value="365" selected>1 Year</option>
+              </select>
+              <a class="btn btn-ghost btn-sm" href="/api/trades/export.csv">Export Trades CSV</a>
+              <a class="btn btn-ghost btn-sm" href="/api/logs/export.json" target="_blank">Export Telemetry JSON</a>
+            </div>
+          </div>
+
+          <div id="insightsList" class="insights-grid"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>Signal Funnel &amp; Filter Skip Diagnostics</h3>
+                <span class="muted">Why setups did or did not execute</span>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="skipChart"></canvas>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>MFE vs MAE Excursion (R-Multiple)</h3>
+                <span class="muted">Green = Winners | Red = Losers</span>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="mfeMaeChart"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head">
+                <h3>Entry Hour Performance (UTC)</h3>
+                <span class="muted">Spot toxic vs profitable hours</span>
+              </div>
+              <div class="chart-wrap">
+                <canvas id="hourChart"></canvas>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <h3>Symbol Breakdown</h3>
+                <span class="muted">Net P&amp;L &amp; Win Rate per instrument</span>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Symbol</th>
+                      <th class="num">Trades</th>
+                      <th class="num">Win Rate</th>
+                      <th class="num">Total R</th>
+                      <th class="num">Net P&amp;L</th>
+                    </tr>
+                  </thead>
+                  <tbody id="symbolBreakBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: DETAILED ACTIVITY & AUDIT LOGS -->
+        <section id="tab-logs" class="tab-panel">
+          <div class="section-head">
+            <h2>Detailed Activity &amp; Security Audit Logs</h2>
+            <div class="toolbar">
+              <select id="logEventFilter" class="select-sm">
+                <option value="">All Event Types</option>
+                <option value="TRADE_OPENED">TRADE_OPENED</option>
+                <option value="TRADE_CLOSED">TRADE_CLOSED</option>
+                <option value="SETUP_ARMED">SETUP_ARMED</option>
+                <option value="SETUP_SKIPPED">SETUP_SKIPPED</option>
+                <option value="ORDER_ERROR">ORDER_ERROR</option>
+                <option value="EA_PAUSED">EA_PAUSED</option>
+                <option value="EA_RESUMED">EA_RESUMED</option>
+              </select>
+              <input id="logSearchInput" class="input-sm" type="text" placeholder="Search symbol, reason, sweep..." />
+              <button id="refreshLogsBtn" class="btn btn-ghost btn-sm">Refresh</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Structured EA Decision &amp; Execution Telemetry</h3>
+              <span class="muted">Every armed setup, skip reason, fill slippage &amp; MFE/MAE exit</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table mono-sm">
+                <thead>
+                  <tr>
+                    <th>Time (UTC)</th>
+                    <th>Event</th>
+                    <th>EA</th>
+                    <th>Symbol</th>
+                    <th>Dir</th>
+                    <th>Reason / Telemetry Details</th>
+                  </tr>
+                </thead>
+                <tbody id="activityLogBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>Dashboard Security &amp; Control Audit Trail</h3>
+              <span class="muted">Every login, pause/start command &amp; manual execution</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table mono-sm">
+                <thead>
+                  <tr>
+                    <th>Time (UTC)</th>
+                    <th>User</th>
+                    <th>IP</th>
+                    <th>Action</th>
+                    <th>Status</th>
+                    <th>Detail</th>
+                  </tr>
+                </thead>
+                <tbody id="auditLogBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- MOBILE BOTTOM NAVIGATION -->
+    <nav class="mobile-nav" id="mobileNav">
+      <button class="mnav-item active" data-tab="overview">Overview</button>
+      <button class="mnav-item" data-tab="controls">EAs</button>
+      <button class="mnav-item" data-tab="trade">Trade</button>
+      <button class="mnav-item" data-tab="analytics">Learn</button>
+      <button class="mnav-item" data-tab="logs">Logs</button>
+    </nav>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- CONFIRM MODAL -->
+  <div id="confirmModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 id="modalTitle">Confirm Action</h3>
+      <p id="modalBody" class="muted"></p>
+      <div class="modal-actions">
+        <button id="modalCancelBtn" class="btn btn-ghost">Cancel</button>
+        <button id="modalOkBtn" class="btn btn-primary">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

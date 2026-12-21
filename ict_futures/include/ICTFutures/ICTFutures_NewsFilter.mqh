@@ -1,8 +1,8 @@
 //+------------------------------------------------------------------+
 //|                                        ICTFutures_NewsFilter.mqh |
-//|     Native MT5 Economic Calendar High-Impact News Blackout       |
-//|    Live/Demo: CalendarValueHistory() + Auto FILE_COMMON Export   |
-//|    Strategy Tester: O(log N) Binary Search over Shared CSV Cache |
+//|   Native MT5 Economic Calendar High-Impact News Blackout v1.20   |
+//|   Smart 2-Tier Filtering (Ignores EIA Oil/Auctions on Indices &  |
+//|   Metals, Keeps Oil on CL/USOIL, Tight Window on Tier-2 News)    |
 //+------------------------------------------------------------------+
 #ifndef __ICT_FUTURES_NEWS_FILTER_MQH__
 #define __ICT_FUTURES_NEWS_FILTER_MQH__
@@ -14,6 +14,8 @@ struct SFUT_NewsEvent
    datetime eventTime;
    string   currency;
    int      importance;
+   int      minsBefore;
+   int      minsAfter;
    string   title;
 };
 
@@ -24,6 +26,8 @@ private:
    int            m_minsBefore;
    int            m_minsAfter;
    bool           m_includeMedium;
+   bool           m_smartTiering;
+   bool           m_isEnergySymbol;
    string         m_currencies[];
    SFUT_NewsEvent m_events[];
    datetime       m_lastRefresh;
@@ -53,6 +57,13 @@ private:
    {
       ArrayResize(m_currencies, 0);
 
+      string symU = symbol;
+      StringToUpper(symU);
+      m_isEnergySymbol = (StringFind(symU, "OIL") >= 0 || StringFind(symU, "WTI") >= 0 ||
+                          StringFind(symU, "BRENT") >= 0 || StringFind(symU, "XTI") >= 0 ||
+                          StringFind(symU, "XBR") >= 0 || StringFind(symU, "NGAS") >= 0 ||
+                          StringFind(symU, "CL") == 0);
+
       if(StringLen(customCSV) > 0)
       {
          string parts[];
@@ -66,8 +77,6 @@ private:
       AddCurrencyUnique(SymbolInfoString(symbol, SYMBOL_CURRENCY_BASE));
       AddCurrencyUnique(SymbolInfoString(symbol, SYMBOL_CURRENCY_PROFIT));
 
-      string symU = symbol;
-      StringToUpper(symU);
       if(StringFind(symU, "USTEC") >= 0 || StringFind(symU, "US500") >= 0 ||
          StringFind(symU, "US30")  >= 0 || StringFind(symU, "NAS100") >= 0 ||
          StringFind(symU, "SPX")   >= 0 || StringFind(symU, "USOIL") >= 0 ||
@@ -103,6 +112,74 @@ private:
       if(imp == CALENDAR_IMPORTANCE_HIGH)     return(3);
       if(imp == CALENDAR_IMPORTANCE_MODERATE) return(2);
       return(1);
+   }
+
+   bool ClassifyEventWindow(const string title, const int imp, int &outBefore, int &outAfter) const
+   {
+      if(!m_smartTiering)
+      {
+         outBefore = m_minsBefore;
+         outAfter  = m_minsAfter;
+         return(true);
+      }
+
+      string u = title;
+      StringToUpper(u);
+
+      if(!m_isEnergySymbol)
+      {
+         if(StringFind(u, "CRUDE OIL") >= 0 || StringFind(u, "NATURAL GAS") >= 0 ||
+            StringFind(u, "CUSHING") >= 0   || StringFind(u, "GASOLINE") >= 0 ||
+            StringFind(u, "BAKER HUGHES") >= 0)
+            return(false);
+      }
+      if(StringFind(u, "NOTE AUCTION") >= 0 || StringFind(u, "BOND AUCTION") >= 0 ||
+         StringFind(u, "BILL AUCTION") >= 0 || StringFind(u, "TIPS AUCTION") >= 0 ||
+         StringFind(u, "WASDE") >= 0)
+         return(false);
+
+      if(StringFind(u, "SPEECH") >= 0 || StringFind(u, "SPEAKS") >= 0)
+      {
+         if(StringFind(u, "POWELL") >= 0 || StringFind(u, "PRESS CONFERENCE") >= 0)
+         {
+            outBefore = MathMin(m_minsBefore, 15);
+            outAfter  = m_minsAfter;
+            return(true);
+         }
+         return(false);
+      }
+
+      bool isTier1 = (
+         (StringFind(u, "CPI") >= 0 && StringFind(u, "EXPECTATIONS") < 0) ||
+         StringFind(u, "CONSUMER PRICE INDEX") >= 0 ||
+         (StringFind(u, "NONFARM") >= 0 && StringFind(u, "ADP") < 0) ||
+         StringFind(u, "UNEMPLOYMENT RATE") >= 0 ||
+         StringFind(u, "INTEREST RATE DECISION") >= 0 ||
+         StringFind(u, "MONETARY POLICY STATEMENT") >= 0 ||
+         StringFind(u, "PRESS CONFERENCE") >= 0 ||
+         StringFind(u, "FOMC") >= 0 ||
+         StringFind(u, "POWELL") >= 0 ||
+         StringFind(u, "PCE PRICE") >= 0 ||
+         StringFind(u, "CORE PCE") >= 0 ||
+         StringFind(u, "GDP") >= 0 ||
+         StringFind(u, "RETAIL SALES") >= 0 ||
+         StringFind(u, "PPI") >= 0 ||
+         StringFind(u, "ISM MANUFACTURING PMI") >= 0 ||
+         StringFind(u, "ISM NON-MANUFACTURING PMI") >= 0 ||
+         StringFind(u, "ISM SERVICES PMI") >= 0 ||
+         (m_isEnergySymbol && (StringFind(u, "CRUDE OIL") >= 0 || StringFind(u, "NATURAL GAS") >= 0))
+      );
+
+      if(isTier1 && imp >= 3)
+      {
+         outBefore = m_minsBefore;
+         outAfter  = m_minsAfter;
+         return(true);
+      }
+
+      outBefore = MathMin(m_minsBefore, 10);
+      outAfter  = MathMin(m_minsAfter,  5);
+      return(outBefore > 0 || outAfter > 0);
    }
 
    void SortEventsByTime()
@@ -219,6 +296,10 @@ private:
          if(imp < minImp) continue;
          if(!MatchesCurrency(cols[1])) continue;
 
+         int evBefore = m_minsBefore, evAfter = m_minsAfter;
+         if(!ClassifyEventWindow(cols[3], imp, evBefore, evAfter))
+            continue;
+
          if(count >= cap)
          {
             cap *= 2;
@@ -227,13 +308,16 @@ private:
          m_events[count].eventTime  = (datetime)StringToInteger(cols[0]);
          m_events[count].currency   = cols[1];
          m_events[count].importance = imp;
+         m_events[count].minsBefore = evBefore;
+         m_events[count].minsAfter  = evAfter;
          m_events[count].title      = cols[3];
          count++;
       }
       FileClose(fh);
       ArrayResize(m_events, count);
       SortEventsByTime();
-      PrintFormat("[FUT NEWS CACHE] Loaded %d filtered historical news events for Strategy Tester.", count);
+      PrintFormat("[FUT NEWS CACHE] Loaded %d filtered historical news events (SmartTier=%d) for Strategy Tester.",
+                  count, (int)m_smartTiering);
    }
 
    void RefreshLiveCalendar()
@@ -267,9 +351,15 @@ private:
          if(!CalendarCountryById(ev.country_id, country)) continue;
          if(!MatchesCurrency(country.currency)) continue;
 
+         int evBefore = m_minsBefore, evAfter = m_minsAfter;
+         if(!ClassifyEventWindow(ev.name, imp, evBefore, evAfter))
+            continue;
+
          m_events[count].eventTime  = vals[i].time;
          m_events[count].currency   = country.currency;
          m_events[count].importance = imp;
+         m_events[count].minsBefore = evBefore;
+         m_events[count].minsAfter  = evAfter;
          m_events[count].title      = ev.name;
          count++;
       }
@@ -293,24 +383,28 @@ private:
 public:
    CFUT_NewsFilter()
    {
-      m_enabled       = false;
-      m_minsBefore    = 30;
-      m_minsAfter     = 15;
-      m_includeMedium = false;
-      m_lastRefresh   = 0;
-      m_isTester      = false;
-      m_testerWarned  = false;
-      m_csvExported   = false;
+      m_enabled        = false;
+      m_minsBefore     = 30;
+      m_minsAfter      = 15;
+      m_includeMedium  = false;
+      m_smartTiering   = true;
+      m_isEnergySymbol = false;
+      m_lastRefresh    = 0;
+      m_isTester       = false;
+      m_testerWarned   = false;
+      m_csvExported    = false;
    }
 
    void Init(const string symbol, const bool enabled,
              const int minsBefore, const int minsAfter,
-             const bool includeMedium, const string customCurrenciesCSV)
+             const bool includeMedium, const string customCurrenciesCSV,
+             const bool smartTiering = true)
    {
       m_enabled       = enabled;
       m_minsBefore    = MathMax(0, minsBefore);
       m_minsAfter     = MathMax(0, minsAfter);
       m_includeMedium = includeMedium;
+      m_smartTiering  = smartTiering;
       m_isTester      = (bool)MQLInfoInteger(MQL_TESTER);
       m_lastRefresh   = 0;
       m_testerWarned  = false;
@@ -340,16 +434,21 @@ public:
       int n = ArraySize(m_events);
       if(n == 0) return(false);
 
-      datetime windowStart = currentTime - (datetime)(m_minsAfter * 60);
-      datetime windowEnd   = currentTime + (datetime)(m_minsBefore * 60);
+      datetime maxWindowStart = currentTime - (datetime)(m_minsAfter * 60);
+      datetime maxWindowEnd   = currentTime + (datetime)(m_minsBefore * 60);
 
-      int idx = LowerBound(windowStart);
-      if(idx < n && m_events[idx].eventTime <= windowEnd)
+      int idx = LowerBound(maxWindowStart);
+      for(int k = idx; k < n && m_events[k].eventTime <= maxWindowEnd; k++)
       {
-         int diffMin = (int)((m_events[idx].eventTime - currentTime) / 60);
-         string rel = (diffMin >= 0) ? StringFormat("in %dm", diffMin) : StringFormat("%dm ago", -diffMin);
-         outActiveEvent = StringFormat("%s %s (%s)", m_events[idx].currency, m_events[idx].title, rel);
-         return(true);
+         datetime evStart = m_events[k].eventTime - (datetime)(m_events[k].minsBefore * 60);
+         datetime evEnd   = m_events[k].eventTime + (datetime)(m_events[k].minsAfter  * 60);
+         if(currentTime >= evStart && currentTime <= evEnd)
+         {
+            int diffMin = (int)((m_events[k].eventTime - currentTime) / 60);
+            string rel = (diffMin >= 0) ? StringFormat("in %dm", diffMin) : StringFormat("%dm ago", -diffMin);
+            outActiveEvent = StringFormat("%s %s (%s)", m_events[k].currency, m_events[k].title, rel);
+            return(true);
+         }
       }
       return(false);
    }

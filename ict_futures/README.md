@@ -1,6 +1,6 @@
 # ICT Futures & Index/Gold CFD Models (Silver Bullet & ICT 2022 Mentorship)
 
-Purpose-built **MQL5 Expert Advisors** translating **ICT Silver Bullet** and the **ICT 2022 Mentorship Model** specifically for **Futures (`NQ`/`MNQ`, `ES`/`MES`, `YM`, `GC`/`MGC`, `CL`)** and **Futures-tracking Index & Metal CFDs (`USTECm`, `US500m`, `US30m`, `XAUUSDm`, `USOILm`)**.
+Purpose-built **MQL5 Expert Advisors (`v1.21`)** translating **ICT Silver Bullet** and the **ICT 2022 Mentorship Model** specifically for **Futures (`NQ`/`MNQ`, `ES`/`MES`, `YM`, `GC`/`MGC`, `CL`)** and **Futures-tracking Index & Metal CFDs (`USTECm`, `US500m`, `US30m`, `XAUUSDm`, `USOILm`)** — featuring true `17:00-NY` `PDH/PDL`, same-day `ONH/ONL` & `09:30` Opening Range isolation, chart-TF or MTF structural swings & `EQH`/`EQL`, Index `SMT` divergence (`USTEC`<->`US500`), ICT Macro windows, unswept `DOL` & major barrier guards, calibrated retest anti-chase, Smart 2-Tier News filtering (ignoring `EIA Crude Oil` on Equity Indices), and pre-EOD entry cutoffs.
 
 > **Demo-First Safety Lock:** Both EAs default to `InpAllowLiveTrading = false` and refuse to initialize on real accounts until validated in Strategy Tester and Demo forward-testing.
 

@@ -1,0 +1,128 @@
+import os
+from pathlib import Path
+
+BRIDGE_DIR = Path(
+    os.getenv(
+        "BRIDGE_DIR",
+        "/mt5_config/.wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files/trading_bridge",
+    )
+)
+MT5_LOGS_DIR = Path(
+    os.getenv(
+        "MT5_LOGS_DIR",
+        "/mt5_config/.wine/drive_c/Program Files/MetaTrader 5/logs",
+    )
+)
+DB_PATH = Path(os.getenv("DB_PATH", "/data/trading_dashboard.db"))
+
+DASHBOARD_USERNAME = os.getenv("DASHBOARD_USERNAME", "admin")
+DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
+DASHBOARD_PASSWORD_HASH = os.getenv("DASHBOARD_PASSWORD_HASH", "")
+DASHBOARD_SESSION_SECRET = os.getenv("DASHBOARD_SESSION_SECRET", "")
+DASHBOARD_SECURE_COOKIE = os.getenv("DASHBOARD_SECURE_COOKIE", "true").lower() in ("1", "true", "yes")
+DASHBOARD_ALLOW_LIVE_TRADING = os.getenv("DASHBOARD_ALLOW_LIVE_TRADING", "false").lower() in ("1", "true", "yes")
+SESSION_TTL_SECONDS = int(os.getenv("DASHBOARD_SESSION_TTL", "86400"))
+
+# Canonical registry of all 9 automated EAs + Manual Dashboard execution
+STRATEGIES = [
+    {
+        "magic": 610200,
+        "name": "ICT_Forex_SilverBullet_EA",
+        "label": "ICT Forex Silver Bullet",
+        "family": "ICT Forex",
+        "regime": "1h NY Windows (London 03-04, NY AM 10-11, NY PM 14-15)",
+        "default_tf": "M5",
+        "controllable": True,
+    },
+    {
+        "magic": 620200,
+        "name": "ICT_Forex_2022_EA",
+        "label": "ICT Forex 2022 Mentorship",
+        "family": "ICT Forex",
+        "regime": "Killzone Sweep -> MSS -> P/D FVG -> Liquidity TP",
+        "default_tf": "M5 / M15",
+        "controllable": True,
+    },
+    {
+        "magic": 630200,
+        "name": "ICT_Futures_SilverBullet_EA",
+        "label": "ICT Futures Silver Bullet",
+        "family": "ICT Futures",
+        "regime": "Indices/Gold Handles, ONH/ONL, 09:30 OR, EOD Flatten",
+        "default_tf": "M5 / M15",
+        "controllable": True,
+    },
+    {
+        "magic": 640200,
+        "name": "ICT_Futures_2022_EA",
+        "label": "ICT Futures 2022 Mentorship",
+        "family": "ICT Futures",
+        "regime": "Indices/Gold Killzones, Skip NY Lunch, EOD Flatten",
+        "default_tf": "M5 / M15",
+        "controllable": True,
+    },
+    {
+        "magic": 515200,
+        "name": "MTF_TrendPullback_EA",
+        "label": "MTF Trend Pullback",
+        "family": "Moving Average",
+        "regime": "H1 20/50/200 Trend -> M15/M5 Pullback or 9/21 Cross",
+        "default_tf": "M15 / M5",
+        "controllable": True,
+    },
+    {
+        "magic": 2050200,
+        "name": "MA_20_50_200_EA",
+        "label": "MA 20/50/200 Swing",
+        "family": "Moving Average",
+        "regime": "Single-TF 20/50/200 Crossover & Pullback + ADX",
+        "default_tf": "H4 / H1",
+        "controllable": True,
+    },
+    {
+        "magic": 710100,
+        "name": "SessionRangeBreakout_EA",
+        "label": "Session Range Breakout",
+        "family": "Breakout",
+        "regime": "Asian / Pre-NY Range Box -> London/NY Expansion",
+        "default_tf": "M15",
+        "controllable": True,
+    },
+    {
+        "magic": 720200,
+        "name": "DonchianTurtle_EA",
+        "label": "Donchian Turtle Breakout",
+        "family": "Breakout",
+        "regime": "Turtle Sys1 (20/10) & Sys2 (55/20) + Pyramiding",
+        "default_tf": "H1 / H4",
+        "controllable": True,
+    },
+    {
+        "magic": 730300,
+        "name": "BollingerRSI_MeanRev_EA",
+        "label": "Bollinger RSI MeanRev",
+        "family": "Mean Reversion",
+        "regime": "Low-ADX Bollinger Re-Entry + RSI Extremes",
+        "default_tf": "M15 / H1",
+        "controllable": True,
+    },
+    {
+        "magic": 900001,
+        "name": "Dashboard_Manual",
+        "label": "Dashboard Manual Desk",
+        "family": "Manual",
+        "regime": "Direct Manual Execution via Command Center",
+        "default_tf": "Manual",
+        "controllable": False,
+    },
+]
+
+STRATEGY_BY_MAGIC = {s["magic"]: s for s in STRATEGIES}
+
+
+def strategy_label(magic: int) -> str:
+    if magic in STRATEGY_BY_MAGIC:
+        return STRATEGY_BY_MAGIC[magic]["label"]
+    if magic == 0:
+        return "Manual (MT5 Terminal)"
+    return f"EA #{magic}"

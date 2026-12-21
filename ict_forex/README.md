@@ -1,6 +1,6 @@
 # Forex ICT Algorithmic Trading Models (Silver Bullet & ICT 2022 Mentorship Model)
 
-Modular, non-repainting **MQL5 Expert Advisors** implementing two flagship **ICT (Inner Circle Trader)** models with exact mathematical **America/New_York (EST/EDT) DST conversion**, objective liquidity pool & sweep tracking, displacement + Market Structure Shift (MSS), Fair Value Gap (FVG) limit/retest execution, and institutional risk guards.
+Modular, non-repainting **MQL5 Expert Advisors (`v1.21`)** implementing two flagship **ICT (Inner Circle Trader)** models with exact mathematical **America/New_York (EST/EDT) DST conversion**, true **`17:00-NY` Trading Day `PDH/PDL`** (immune to GMT+0 Sunday candles), **optional MTF (`M15`/`H1`) or chart-TF structural swings & Relative Equal Highs/Lows (`EQH`/`EQL`)**, cross-pair **`SMT` divergence**, optional Turtle-Soup reclaim sweeps, V/W-reversal Market Structure Shift (`MSS`), Order Block + FVG (`OB+FVG`) calibrated retest/limit execution, unswept Draw-on-Liquidity (`DOL`) & major barrier guards, and Smart 2-Tier Economic Calendar filtering.
 
 > **Safety Notice:** Both EAs ship with `InpAllowLiveTrading = false` by default and refuse to initialize on real/live accounts until thoroughly validated in MT5 Strategy Tester (with out-of-sample Forward testing) and Demo forward-testing.
 

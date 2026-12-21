@@ -1,0 +1,52 @@
+name: trading-bot-dashboard
+
+# Standalone overlay for the active moniboost-vps deployment:
+# - Mounts the live forex_mt5_wine_data volume to read/write Common\Files\trading_bridge
+# - Connects ONLY to isolated edge-proxy (for Caddy HTTPS) — ZERO access to moniboost-net or DBs
+# - Strictly capped at 200 MB RAM / 0.30 CPU so co-hosted services remain unaffected
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading-bot-dashboard
+    restart: unless-stopped
+    cpus: 0.30
+    cpu_shares: 256
+    mem_limit: 200m
+    memswap_limit: 400m
+    oom_score_adj: 600
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      BRIDGE_DIR: /mt5_config/.wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files/trading_bridge
+      MT5_LOGS_DIR: /mt5_config/.wine/drive_c/Program Files/MetaTrader 5/logs
+      DB_PATH: /data/trading_dashboard.db
+      DASHBOARD_SECURE_COOKIE: ${DASHBOARD_SECURE_COOKIE:-true}
+      DASHBOARD_ALLOW_LIVE_TRADING: ${DASHBOARD_ALLOW_LIVE_TRADING:-false}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8085}:8085"
+    volumes:
+      - forex_mt5_wine_data:/mt5_config
+      - dashboard_data:/data
+    networks:
+      - edge-proxy
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  edge-proxy:
+    external: true
+
+volumes:
+  forex_mt5_wine_data:
+    external: true
+  dashboard_data:
+    name: trading_bot_dashboard_data
