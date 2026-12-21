@@ -3,7 +3,7 @@
 # 1. Installs Docker Engine & Compose plugin if not already installed
 # 2. Creates .env with a generated 16-character VNC_PASSWORD (chmod 600) and auto-tuned CPU/RAM caps
 # 3. Builds and starts the isolated forex-mt5-suite container
-# 4. Waits for first-boot MetaTrader 5 installation and compiles all 5 Expert Advisors
+# 4. Waits for first-boot MetaTrader 5 installation and compiles all 9 Expert Advisors
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -79,7 +79,7 @@ if [ "${READY}" -ne 1 ]; then
     exit 0
 fi
 
-# 5. Deploy & compile all 5 Expert Advisors and 15 presets
+# 5. Deploy & compile all 9 Expert Advisors and 29 presets
 CONTAINER_NAME="forex-mt5-suite" ./scripts/deploy_eas.sh
 
 echo ""

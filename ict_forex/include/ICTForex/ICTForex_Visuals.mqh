@@ -1,12 +1,12 @@
 //+------------------------------------------------------------------+
-//|                                                  ICT_Visuals.mqh |
+//|                                                  ICTForex_Visuals.mqh |
 //|     Lightweight Non-Cluttering Chart Drawings for ICT Setups     |
 //|        (Automatically skipped during Strategy Tester Optimization)|
 //+------------------------------------------------------------------+
 #ifndef __ICT_VISUALS_MQH__
 #define __ICT_VISUALS_MQH__
 
-#include <ICT\ICT_Structure.mqh>
+#include <ICTForex\ICTForex_Structure.mqh>
 
 void ICT_DrawSetupVisuals(const string prefix, const SICT_Setup &setup,
                           const datetime extendToTime, const bool enabled)

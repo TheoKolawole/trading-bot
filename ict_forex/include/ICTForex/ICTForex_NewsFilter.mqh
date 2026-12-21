@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//|                                               ICT_NewsFilter.mqh |
+//|                                               ICTForex_NewsFilter.mqh |
 //|     Native MT5 Economic Calendar High-Impact News Blackout       |
 //|    Live/Demo: CalendarValueHistory() + Auto FILE_COMMON Export   |
 //|    Strategy Tester: O(log N) Binary Search over Shared CSV Cache |

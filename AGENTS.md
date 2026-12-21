@@ -15,6 +15,8 @@ Broker symbols seen in the presets and docs use an Exness-style suffix (e.g. `GB
 ```text
 trading-bot/
 ├── README.md                 Human deployment guide (VPS, noVNC, backtesting advice)
+├── TRADING_GUIDE.md          Human go-to reference for all 9 EAs, 29 .set presets & ICT input dictionary
+├── AGENT_SETUP_SPEC.md       Full step-by-step setup & deployment specification for AI agents (Phases 0-7 + gates)
 ├── AGENTS.md                 This file
 ├── docker-compose.yml        Service mt5-wine / container forex-mt5-suite
 ├── .env.example              TZ, VNC_PASSWORD, CPU/MEM limits, MT5 installer
@@ -29,14 +31,11 @@ trading-bot/
 ├── session_range_breakout/   SessionRangeBreakout_EA
 ├── donchian_turtle_breakout/ DonchianTurtle_EA
 ├── bollinger_rsi_mean_reversion/ BollingerRSI_MeanRev_EA
-├── ict_models/               ICT_SilverBullet_EA + ICT_2022_Mentorship_EA + include/ICT/*.mqh
+├── ict_forex/                ICT_Forex_SilverBullet_EA + ICT_Forex_2022_EA + include/ICTForex/*.mqh
 └── ict_futures/              ICT_Futures_SilverBullet_EA + ICT_Futures_2022_EA + include/ICTFutures/*.mqh
 ```
 
-Each strategy folder has `src/` (the `.mq5` files), `presets/` (`.set` files) and a `README.md`.
-
-> [!NOTE]
-> `ma_20_50_200/` also contains its own `docker/`, `docker-compose.yml`, `scripts/`, `installers/` and `.env.example`. These are the original standalone setup and are **legacy/duplicate**. The root-level `docker/`, `docker-compose.yml` and `scripts/` are the canonical ones. Confirm with the user before deleting or changing the legacy copies.
+Each strategy folder contains only strategy assets: `src/` (`.mq5` files), `presets/` (`.set` files), `README.md`, and optionally `include/` (shared `.mqh` modules). All Docker, Compose, and deploy/backup scripts live once at the repository root.
 
 ## 3. EA catalogue
 
@@ -47,21 +46,21 @@ Each strategy folder has `src/` (the `.mq5` files), `presets/` (`.set` files) an
 | `session_range_breakout/src/SessionRangeBreakout_EA.mq5` (1198) | 710100 | Asian or pre-NY box → London/NY breakout (closed-bar or OCO stop orders) | M15 | london_m15_closed_breakout, london_m15_oco_stop_orders, ny_overlap_m15_breakout |
 | `donchian_turtle_breakout/src/DonchianTurtle_EA.mq5` (1025) | 720200 | Turtle System 1 (20/10) and System 2 (55/20), ATR units, pyramiding | H1, H4 | turtle_sys1_h1_single_unit, turtle_sys1_h4_pyramiding, turtle_sys2_h4_macro_trend |
 | `bollinger_rsi_mean_reversion/src/BollingerRSI_MeanRev_EA.mq5` (897) | 730300 | Bollinger + RSI mean reversion in low-ADX ranges | M15, H1 | meanrev_m15_reentry_midband, meanrev_h1_swing_range, meanrev_m15_asian_quiet |
-| `ict_models/src/ICT_SilverBullet_EA.mq5` (825) | 610200 | ICT Silver Bullet: 1-hour NY-time liquidity windows, FVG, Economic Calendar news blackout | M5, M15 | sb_m5_london_nyam, sb_m5_nyam_strict_liq, sb_m5_retest_confirm, sb_m5_eurusd_london_nyam_retest |
-| `ict_models/src/ICT_2022_Mentorship_EA.mq5` (840) | 620200 | ICT 2022: liquidity sweep → MSS → FVG in discount/premium, Economic Calendar news blackout | M5, M15 | ict2022_m5_h1_default, ict2022_m5_h1_retest, ict2022_m15_h4_swing, ict2022_m5_neutral_kz |
+| `ict_forex/src/ICT_Forex_SilverBullet_EA.mq5` (825) | 610200 | ICT Silver Bullet: 1-hour NY-time liquidity windows, FVG, Economic Calendar news blackout | M5, M15 | fx_sb_m5_london_nyam, fx_sb_m5_nyam_strict_liq, fx_sb_m5_retest_confirm, fx_sb_m5_eurusd_london_nyam_retest |
+| `ict_forex/src/ICT_Forex_2022_EA.mq5` (840) | 620200 | ICT 2022: liquidity sweep → MSS → FVG in discount/premium, Economic Calendar news blackout | M5, M15 | fx_ict2022_m5_h1_default, fx_ict2022_m5_h1_retest, fx_ict2022_m15_h4_swing, fx_ict2022_m5_neutral_kz |
 | `ict_futures/src/ICT_Futures_SilverBullet_EA.mq5` (767) | 630200 | Futures/Indices ICT Silver Bullet (Handle/Tick units, ONH/ONL, 09:30 OR, EOD flatten, news blackout) | M5, M15 | fut_sb_nq_ustec_m5_retest, fut_sb_es_us500_m5_retest, fut_sb_gold_xau_m5_retest |
 | `ict_futures/src/ICT_Futures_2022_EA.mq5` (800) | 640200 | Futures/Indices ICT 2022 (ONH/ONL, 09:30 OR, Skip NY Lunch, Retest-Close, EOD flatten, news blackout) | M5, M15 | fut_ict2022_nq_ustec_m5_retest, fut_ict2022_es_us500_m5_retest, fut_ict2022_gold_xau_m5_retest |
 
 **Magic numbers must stay unique.** This is what lets all 9 EAs share one account without managing each other's positions. Never reuse one. Every EA filters positions and orders by its own magic number.
 
-### ICT shared libraries (`ict_models/include/ICT/` & `ict_futures/include/ICTFutures/`)
-- `ICT_Time.mqh` / `ICTFutures_Time.mqh`: New York time with exact DST handling, killzones, Silver Bullet windows, and NY reference opens.
-- `ICT_Structure.mqh` / `ICTFutures_Structure.mqh`: swings, session/external liquidity sweeps, FVG detection, MSS, Premium/Discount & OTE.
-- `ICT_Risk.mqh` / `ICTFutures_Risk.mqh`: lot/contract sizing, SL/TP, Partial TP, BE, trailing, EOD flatten, and daily loss/streak breakers.
-- `ICT_NewsFilter.mqh` / `ICTFutures_NewsFilter.mqh`: native MT5 Economic Calendar high-impact news blackout (`CalendarValueHistory()` live + auto `Common\Files\mt5_high_impact_news.csv` export/binary-search cache for Strategy Tester).
-- `ICT_Visuals.mqh` (`ict_models` only): chart drawing.
+### ICT shared libraries (`ict_forex/include/ICTForex/` & `ict_futures/include/ICTFutures/`)
+- `ICTForex_Time.mqh` / `ICTFutures_Time.mqh`: New York time with exact DST handling, killzones, Silver Bullet windows, and NY reference opens.
+- `ICTForex_Structure.mqh` / `ICTFutures_Structure.mqh`: swings, session/external liquidity sweeps, FVG detection, MSS, Premium/Discount & OTE.
+- `ICTForex_Risk.mqh` / `ICTFutures_Risk.mqh`: lot/contract sizing, SL/TP, Partial TP, BE, trailing, EOD flatten, and daily loss/streak breakers.
+- `ICTForex_NewsFilter.mqh` / `ICTFutures_NewsFilter.mqh`: native MT5 Economic Calendar high-impact news blackout (`CalendarValueHistory()` live + auto `Common\Files\mt5_high_impact_news.csv` export/binary-search cache for Strategy Tester).
+- `ICTForex_Visuals.mqh` (`ict_forex` only): chart drawing.
 
-Both suites remain self-contained: Forex ICT EAs `#include <ICT/...>` (`MQL5/Include/ICT/`) and Futures ICT EAs `#include <ICTFutures/...>` (`MQL5/Include/ICTFutures/`). `deploy_ict.sh`, `deploy_ict_futures.sh`, and root `deploy_eas.sh` handle these paths. Check the scripts before changing include paths.
+Both suites remain self-contained: Forex ICT EAs `#include <ICTForex/...>` (`MQL5/Include/ICTForex/`) and Futures ICT EAs `#include <ICTFutures/...>` (`MQL5/Include/ICTFutures/`). Root `scripts/deploy_eas.sh` automatically installs each strategy's `include/` folder (whether `/workspace/strategies` is bind-mounted or staged via `docker cp`). Check `scripts/deploy_eas.sh` before changing include paths.
 
 ## 4. Conventions shared by all EAs
 
@@ -112,7 +111,7 @@ Runtime facts:
 - Don't break the safety lock, the magic number uniqueness or closed-bar signal logic.
 - Keep presets and `input` declarations in sync. Add new inputs with safe defaults.
 - Keep file encoding as is. The files contain mixed Unicode in comments and READMEs. If a Windows terminal shows garbled box-drawing characters, that is a display problem and not a file problem. Don't "fix" it.
-- Shell scripts need **LF** line endings (see `.gitattributes` in `ma_20_50_200`). CRLF breaks them in the Linux container.
+- Shell scripts need **LF** line endings (see root `.gitattributes`). CRLF breaks them in the Linux container.
 - Never commit `.env` or a real VNC password. Only `.env.example` belongs in git.
 - Update the matching strategy `README.md` and the root `README.md` tables (counts of EAs and presets) when you add an EA or preset. Also update `docker-compose.yml` mounts and `deploy_eas.sh` if you add a new strategy folder, and give it a new unique magic number.
 - Ask the user before changing live-trading behavior, risk defaults or Docker security settings.
@@ -129,7 +128,7 @@ Runtime facts:
 
 ## 9. Suggested reading order for a new agent
 
-1. This file, then the root `README.md`.
-2. The strategy `README.md` for the EA you will touch.
-3. The EA's `OnInit`, `OnTick` and signal functions, and its preset.
+1. This file (`AGENTS.md`), then [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) if provisioning or deploying on a VPS.
+2. [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) and the strategy `README.md` for the EA you will touch.
+3. The EA's `OnInit`, `OnTick` and signal functions, and its `.set` presets.
 4. `scripts/deploy_eas.sh`, to see exactly how your change will be compiled and installed.

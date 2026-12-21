@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//|                                                     ICT_Risk.mqh |
+//|                                                     ICTForex_Risk.mqh |
 //|   Institutional Risk, Order Sizing, Partial TP, Break-Even,      |
 //|   Trailing Stop, Pending Order Lifecycle & Circuit Breakers      |
 //+------------------------------------------------------------------+

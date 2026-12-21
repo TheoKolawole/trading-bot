@@ -6,7 +6,7 @@ Purpose-built **MQL5 Expert Advisors** translating **ICT Silver Bullet** and the
 
 ---
 
-## Why Separate From Forex ICT (`ict_models/`)?
+## Why Separate From Forex ICT (`ict_forex/`)?
 
 1. **Handle / Tick Unit Engine (`FUT_UNIT_HANDLES` = `1.00` pt, `FUT_UNIT_TICKS` = `TickSize`):** Replaces Forex pip math with index handles/dollars (`15` handles on NQ/USTEC, `5` handles on ES/US500 and Gold/XAUUSD) plus ATR ceilings (`InpMaxSLATR`) that automatically scale across low- and high-VIX regimes.
 2. **CME / NYSE Equity Liquidity Pools:** Tracks **Overnight Globex High/Low (`ONH/ONL`, `18:00–09:30 NY`)**, **09:30 Opening Range / Judas Swing (`ORH/ORL`, `09:30–10:00 NY`)**, **NY AM (`09:30–12:00 NY`)**, **NY Lunch (`12:00–13:30 NY`)**, **London (`02:00–05:00 NY`)**, **PDH/PDL**, **PWH/PWL**, and confirmed fractal swings.
@@ -38,8 +38,14 @@ ict_futures/
 │   ├── fut_ict2022_nq_ustec_m5_retest.set  # Nasdaq-100 ICT 2022 Model M5
 │   ├── fut_ict2022_es_us500_m5_retest.set  # S&P 500 ICT 2022 Model M5
 │   └── fut_ict2022_gold_xau_m5_retest.set  # Gold ICT 2022 Model M5
-└── scripts/
-    └── deploy_ict_futures.sh
+└── README.md
+```
+
+Deploy via the root script:
+
+```bash
+cd /opt/trading-bot
+./scripts/deploy_eas.sh ict_futures
 ```
 
 ---

@@ -1,5 +1,5 @@
 //+------------------------------------------------------------------+
-//|                                                     ICT_Time.mqh |
+//|                                                     ICTForex_Time.mqh |
 //|     Exact Broker -> UTC -> America/New_York (EST/EDT) Time Engine|
 //|        Silver Bullet Windows, ICT Killzones & NY Midnight Open   |
 //+------------------------------------------------------------------+

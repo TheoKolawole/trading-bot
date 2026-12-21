@@ -1,4 +1,4 @@
-; ICT_2022_Mentorship_EA Preset: M5 + H1 Bias, London & NY AM KZ, Sweep -> MSS -> P/D FVG -> Opposing Liquidity
+; ICT_Forex_2022_EA Preset: M5 + H1 Bias, London & NY AM KZ, Confirmed Closed-Bar Retest Entry + Opposing Liquidity TP
 InpBrokerBaseGMTOffset=0
 InpBrokerDSTMode=0
 InpUseKillzones=true
@@ -35,7 +35,7 @@ InpMinFVGATR=0.25
 InpMinFVGPips=1.5
 InpRequirePremiumDisc=true
 InpRequireOTE=false
-InpEntryStyle=0
+InpEntryStyle=1
 InpFVGEntryPrice=2
 InpPendingExpiryBars=12
 InpInvalidatePreFillRR=1.5
@@ -80,6 +80,6 @@ InpMaxDailyLossPct=2.5
 InpMaxSlippagePoints=15
 InpAllowLiveTrading=false
 InpMagicNumber=620200
-InpTradeComment=ICT22_M5_H1
+InpTradeComment=ICT22_M5_H1_RT
 InpDrawVisuals=true
 InpShowChartHUD=true

@@ -1,12 +1,12 @@
 //+------------------------------------------------------------------+
-//|                                                ICT_Structure.mqh |
+//|                                                ICTForex_Structure.mqh |
 //|     Non-Repainting ICT Price Action Engine: Swings, Liquidity    |
 //|      Pools, Liquidity Sweeps, Displacement + MSS, FVG & OTE      |
 //+------------------------------------------------------------------+
 #ifndef __ICT_STRUCTURE_MQH__
 #define __ICT_STRUCTURE_MQH__
 
-#include <ICT\ICT_Time.mqh>
+#include <ICTForex\ICTForex_Time.mqh>
 
 //+------------------------------------------------------------------+
 //| Core ICT Data Structures                                         |

@@ -2,6 +2,8 @@
 
 A modular portfolio of **9 production-hardened MQL5 Expert Advisors** across **6 complementary market-regime strategies** (Moving Average Trend, Multi-Timeframe Pullback/Crossover, Session Range Breakout, Donchian/Turtle Breakout, Regime-Filtered Mean Reversion, Forex ICT Silver Bullet/2022, and Futures/Indices ICT Silver Bullet/2022), packaged with a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime tuned for multi-core Linux VPS deployment.
 
+> **Quick References:** See [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) for a human go-to guide to all 9 EAs, 29 `.set` presets, and ICT inputs. If an AI agent is provisioning this stack on a fresh VPS, point it to [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) + [`AGENTS.md`](./AGENTS.md).
+
 > **Demo-First Safety Lock:** Every Expert Advisor ships with `InpAllowLiveTrading = false` by default and refuses to initialize on a live/real broker account until you explicitly enable it after Strategy Tester and Demo forward-testing.
 
 ---
@@ -15,7 +17,7 @@ trading-bot/
 │   └── start.sh                         # 1600x900x24 Xvfb, x11vnc, websockify, MT5 /portable watchdog
 ├── scripts/
 │   ├── setup_vps.sh                     # One-command fresh VPS bootstrap (auto-tunes CPU/RAM + compiles all EAs)
-│   ├── deploy_eas.sh                    # Compiles all 7 EAs (or 1 target strategy) & installs all 21 presets
+│   ├── deploy_eas.sh                    # Compiles all 9 EAs (or 1 target strategy) & installs all 29 presets
 │   └── backup_mt5.sh                    # Archives MT5 config, profiles, presets, and logs
 ├── ma_20_50_200/                        # Suite 1: 20/50/200 MA & Multi-Timeframe H1 -> M5/M15
 │   ├── src/MA_20_50_200_EA.mq5          #   Magic 2050200
@@ -30,13 +32,13 @@ trading-bot/
 ├── bollinger_rsi_mean_reversion/        # Suite 4: Bollinger + RSI + Low-ADX Mean Reversion
 │   ├── src/BollingerRSI_MeanRev_EA.mq5  #   Magic 730300
 │   └── presets/ (3 .set files)
-├── ict_models/                          # Suite 5: Forex ICT Silver Bullet & ICT 2022 Mentorship Models
-│   ├── include/ICT/                     #   Shared NY DST Time, Structure/FVG/MSS, Risk & Visuals library
-│   ├── src/ICT_SilverBullet_EA.mq5      #   Magic 610200
-│   ├── src/ICT_2022_Mentorship_EA.mq5   #   Magic 620200
-│   └── presets/ (8 .set files)
+├── ict_forex/                           # Suite 5: Forex ICT Silver Bullet & ICT 2022 Mentorship Models
+│   ├── include/ICTForex/                #   Shared NY DST Time, Structure/FVG/MSS, Risk, NewsFilter & Visuals library
+│   ├── src/ICT_Forex_SilverBullet_EA.mq5 #  Magic 610200
+│   ├── src/ICT_Forex_2022_EA.mq5        #   Magic 620200
+│   └── presets/ (8 fx_*.set files)
 ├── ict_futures/                         # Suite 6: Futures & Index/Gold CFD ICT Silver Bullet & 2022 Models
-│   ├── include/ICTFutures/              #   Self-contained Handle/Tick engine, ONH/ONL, 09:30 ORH/ORL & EOD flatten
+│   ├── include/ICTFutures/              #   Self-contained Handle/Tick engine, ONH/ONL, 09:30 OR, NewsFilter & EOD flatten
 │   ├── src/ICT_Futures_SilverBullet_EA.mq5 # Magic 630200
 │   ├── src/ICT_Futures_2022_EA.mq5      #   Magic 640200
 │   └── presets/ (6 .set files)
@@ -57,8 +59,8 @@ All 9 EAs use distinct `MagicNumber` identifiers so they can run **simultaneousl
 | [`session_range_breakout/`](./session_range_breakout/README.md) | `SessionRangeBreakout_EA.mq5` | `710100` | Time-Based Session Liquidity Expansion | `M15` | `london_m15_closed_breakout.set`, `london_m15_oco_stop_orders.set`, `ny_overlap_m15_breakout.set` |
 | [`donchian_turtle_breakout/`](./donchian_turtle_breakout/README.md) | `DonchianTurtle_EA.mq5` | `720200` | Structural Channel Breakout & Pyramiding | `H1`, `H4` | `turtle_sys1_h1_single_unit.set`, `turtle_sys1_h4_pyramiding.set`, `turtle_sys2_h4_macro_trend.set` |
 | [`bollinger_rsi_mean_reversion/`](./bollinger_rsi_mean_reversion/README.md) | `BollingerRSI_MeanRev_EA.mq5` | `730300` | Low-ADX Range / Consolidation Reversion | `M15`, `H1` | `meanrev_m15_reentry_midband.set`, `meanrev_h1_swing_range.set`, `meanrev_m15_asian_quiet.set` |
-| [`ict_models/`](./ict_models/README.md) | `ICT_SilverBullet_EA.mq5` | `610200` | Forex ICT Silver Bullet (1h NY Windows) | `M5`, `M15` | `sb_m5_london_nyam.set`, `sb_m5_nyam_strict_liq.set`, `sb_m5_retest_confirm.set`, `sb_m5_eurusd_london_nyam_retest.set` |
-| [`ict_models/`](./ict_models/README.md) | `ICT_2022_Mentorship_EA.mq5` | `620200` | Forex ICT 2022 Sweep → MSS → P/D FVG | `M5`, `M15` | `ict2022_m5_h1_default.set`, `ict2022_m5_h1_retest.set`, `ict2022_m15_h4_swing.set`, `ict2022_m5_neutral_kz.set` |
+| [`ict_forex/`](./ict_forex/README.md) | `ICT_Forex_SilverBullet_EA.mq5` | `610200` | Forex ICT Silver Bullet (1h NY Windows) | `M5`, `M15` | `fx_sb_m5_london_nyam.set`, `fx_sb_m5_nyam_strict_liq.set`, `fx_sb_m5_retest_confirm.set`, `fx_sb_m5_eurusd_london_nyam_retest.set` |
+| [`ict_forex/`](./ict_forex/README.md) | `ICT_Forex_2022_EA.mq5` | `620200` | Forex ICT 2022 Sweep → MSS → P/D FVG | `M5`, `M15` | `fx_ict2022_m5_h1_default.set`, `fx_ict2022_m5_h1_retest.set`, `fx_ict2022_m15_h4_swing.set`, `fx_ict2022_m5_neutral_kz.set` |
 | [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_SilverBullet_EA.mq5` | `630200` | Futures/Indices ICT Silver Bullet (NQ/ES/Gold) | `M5`, `M15` | `fut_sb_nq_ustec_m5_retest.set`, `fut_sb_es_us500_m5_retest.set`, `fut_sb_gold_xau_m5_retest.set` |
 | [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_2022_EA.mq5` | `640200` | Futures/Indices ICT 2022 (ONH/ONL + 09:30 OR) | `M5`, `M15` | `fut_ict2022_nq_ustec_m5_retest.set`, `fut_ict2022_es_us500_m5_retest.set`, `fut_ict2022_gold_xau_m5_retest.set` |
 
@@ -84,7 +86,7 @@ chmod +x scripts/*.sh docker/start.sh
 1. Installs Docker Engine + Compose if missing.
 2. Generates `.env` (`chmod 600`) with a random 16-character `VNC_PASSWORD` and auto-tunes `CPU_LIMIT`, `MEM_LIMIT`, and `SHM_SIZE` to your VPS hardware (leaving ~15% CPU and ~1 GB RAM headroom for the host OS).
 3. Builds and starts `forex-mt5-suite` on an isolated bridge network (`172.29.0.0/24`) with `1600x900x24` TrueColor resolution.
-4. Waits for first-boot MT5 portable setup and compiles **all 7 Expert Advisors** + installs **all 21 `.set` presets** into both `MQL5/Presets/` and `MQL5/Profiles/Tester/`.
+4. Waits for first-boot MT5 portable setup and compiles **all 9 Expert Advisors** + installs **all 29 `.set` presets** into both `MQL5/Presets/` and `MQL5/Profiles/Tester/`.
 
 ### Option B — Manual Control
 
@@ -93,7 +95,7 @@ cp .env.example .env
 nano .env                      # Set VNC_PASSWORD and desired CPU_LIMIT / MEM_LIMIT
 chmod 600 .env
 docker compose up -d --build
-./scripts/deploy_eas.sh        # Compile all 7 EAs (or pass one folder, e.g. ./scripts/deploy_eas.sh session_range_breakout)
+./scripts/deploy_eas.sh        # Compile all 9 EAs (or pass one folder, e.g. ./scripts/deploy_eas.sh ict_forex)
 ```
 
 ---

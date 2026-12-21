@@ -1,4 +1,4 @@
-# ICT Algorithmic Trading Models (Silver Bullet & ICT 2022 Mentorship Model)
+# Forex ICT Algorithmic Trading Models (Silver Bullet & ICT 2022 Mentorship Model)
 
 Modular, non-repainting **MQL5 Expert Advisors** implementing two flagship **ICT (Inner Circle Trader)** models with exact mathematical **America/New_York (EST/EDT) DST conversion**, objective liquidity pool & sweep tracking, displacement + Market Structure Shift (MSS), Fair Value Gap (FVG) limit/retest execution, and institutional risk guards.
 
@@ -9,28 +9,26 @@ Modular, non-repainting **MQL5 Expert Advisors** implementing two flagship **ICT
 ## Architecture & Shared Core Library
 
 ```text
-ict_models/
+ict_forex/
 ├── include/
-│   └── ICT/
-│       ├── ICT_Time.mqh         # Broker -> UTC -> America/New_York (exact US & EU DST rules), SB windows, Killzones, NY Midnight Open
-│       ├── ICT_Structure.mqh    # Non-repainting fractal swings, PDH/PDL/PWH/PWL/Asian/London liquidity pools, sweeps, displacement + MSS, FVG, P/D & OTE
-│       ├── ICT_Risk.mqh         # Dynamic % equity sizing, partial TP, R-based Break-Even, ATR trailing, pending-order pre-fill invalidation, daily loss & streak breakers
-│       ├── ICT_NewsFilter.mqh   # Native MT5 Economic Calendar high-impact news blackout + auto FILE_COMMON CSV cache for Strategy Tester
-│       └── ICT_Visuals.mqh      # Chart drawings (FVG boxes, 50% CE lines, MSS & swept liquidity lines — auto-disabled in optimization)
+│   └── ICTForex/
+│       ├── ICTForex_Time.mqh         # Broker -> UTC -> America/New_York (exact US & EU DST rules), SB windows, Killzones, NY Midnight Open
+│       ├── ICTForex_Structure.mqh    # Non-repainting fractal swings, PDH/PDL/PWH/PWL/Asian/London liquidity pools, sweeps, displacement + MSS, FVG, P/D & OTE
+│       ├── ICTForex_Risk.mqh         # Dynamic % equity sizing, partial TP, R-based Break-Even, ATR trailing, pending-order pre-fill invalidation, daily loss & streak breakers
+│       ├── ICTForex_NewsFilter.mqh   # Native MT5 Economic Calendar high-impact news blackout + auto FILE_COMMON CSV cache for Strategy Tester
+│       └── ICTForex_Visuals.mqh      # Chart drawings (FVG boxes, 50% CE lines, MSS & swept liquidity lines — auto-disabled in optimization)
 ├── src/
-│   ├── ICT_SilverBullet_EA.mq5     # Magic 610200 — Strict 1-hour NY Silver Bullet windows
-│   └── ICT_2022_Mentorship_EA.mq5  # Magic 620200 — 4-step ICT 2022 Mentorship Model
+│   ├── ICT_Forex_SilverBullet_EA.mq5 # Magic 610200 — Strict 1-hour NY Silver Bullet windows
+│   └── ICT_Forex_2022_EA.mq5         # Magic 620200 — 4-step ICT 2022 Mentorship Model
 ├── presets/
-│   ├── sb_m5_london_nyam.set              # Silver Bullet M5: London (03-04 NY) + NY AM (10-11 NY), limit entry, 2.2R TP
-│   ├── sb_m5_nyam_strict_liq.set          # Silver Bullet M5: NY AM only, H1 bias, Opposing Liquidity TP + Partial TP
-│   ├── sb_m5_retest_confirm.set           # Silver Bullet M5: Retest-close market confirmation across all 3 windows
-│   ├── sb_m5_eurusd_london_nyam_retest.set # Silver Bullet M5: Retest-close on London + NY AM only (EURUSDm backtest winner)
-│   ├── ict2022_m5_h1_default.set          # ICT 2022 M5: H1 bias, London & NY AM KZ, Sweep -> MSS -> Discount/Premium FVG -> Liquidity TP
-│   ├── ict2022_m5_h1_retest.set           # ICT 2022 M5: Same H1 bias + KZ setup using confirmed closed-bar retest entry
-│   ├── ict2022_m15_h4_swing.set           # ICT 2022 M15: H4 swing bias, 3.0R TP, no premature BE (spread-resilient)
-│   └── ict2022_m5_neutral_kz.set          # ICT 2022 M5: Neutral-bias pure sweep reversals, 50% FVG CE, 2.5R TP
-├── scripts/
-│   └── deploy_ict.sh               # Deploys includes, EAs & presets into shared `forex-mt5-wine` container & compiles via MetaEditor64
+│   ├── fx_sb_m5_london_nyam.set              # Silver Bullet M5: London (03-04 NY) + NY AM (10-11 NY), limit entry, 2.2R TP
+│   ├── fx_sb_m5_nyam_strict_liq.set          # Silver Bullet M5: NY AM only, H1 bias, Opposing Liquidity TP + Partial TP
+│   ├── fx_sb_m5_retest_confirm.set           # Silver Bullet M5: Retest-close market confirmation across all 3 windows
+│   ├── fx_sb_m5_eurusd_london_nyam_retest.set # Silver Bullet M5: Retest-close on London + NY AM only (EURUSDm backtest winner)
+│   ├── fx_ict2022_m5_h1_default.set          # ICT 2022 M5: H1 bias, London & NY AM KZ, Sweep -> MSS -> Discount/Premium FVG -> Liquidity TP
+│   ├── fx_ict2022_m5_h1_retest.set           # ICT 2022 M5: Same H1 bias + KZ setup using confirmed closed-bar retest entry
+│   ├── fx_ict2022_m15_h4_swing.set           # ICT 2022 M15: H4 swing bias, 3.0R TP, no premature BE (spread-resilient)
+│   └── fx_ict2022_m5_neutral_kz.set          # ICT 2022 M5: Neutral-bias pure sweep reversals, 50% FVG CE, 2.5R TP
 └── README.md
 ```
 
@@ -40,7 +38,7 @@ ict_models/
 
 ICT windows are defined in **New York Local Time (`America/New_York`)**, which shifts between **EST (UTC-5)** and **EDT (UTC-4)** on the 2nd Sunday of March and 1st Sunday of November.
 
-`ICT_Time.mqh` converts every historical and live candle timestamp using exact mathematical DST formulas (zero lookahead, works identically across multi-year Strategy Tester backtests):
+`ICTForex_Time.mqh` converts every historical and live candle timestamp using exact mathematical DST formulas (zero lookahead, works identically across multi-year Strategy Tester backtests):
 
 | Broker Server Type | `InpBrokerBaseGMTOffset` | `InpBrokerDSTMode` |
 | :--- | :--- | :--- |
@@ -50,7 +48,7 @@ ICT windows are defined in **New York Local Time (`America/New_York`)**, which s
 
 ---
 
-## Model 1: `ICT_SilverBullet_EA.mq5` (`Magic 610200`)
+## Model 1: `ICT_Forex_SilverBullet_EA.mq5` (`Magic 610200`)
 
 1. **Strict 1-Hour NY Windows:**
    - **London Open Silver Bullet:** `03:00 – 04:00 NY`
@@ -66,7 +64,7 @@ ICT windows are defined in **New York Local Time (`America/New_York`)**, which s
 
 ---
 
-## Model 2: `ICT_2022_Mentorship_EA.mq5` (`Magic 620200`)
+## Model 2: `ICT_Forex_2022_EA.mq5` (`Magic 620200`)
 
 Implements the strict 4-step **ICT 2022 Mentorship** sequence:
 
@@ -77,7 +75,7 @@ Implements the strict 4-step **ICT 2022 Mentorship** sequence:
 
 ---
 
-## High-Impact Economic News Blackout Filter (`ICT_NewsFilter.mqh`)
+## High-Impact Economic News Blackout Filter (`ICTForex_NewsFilter.mqh`)
 
 Both Forex ICT EAs include an integrated **native MT5 Economic Calendar blackout filter** (`InpUseNewsFilter = true` by default — zero external DLLs or WebRequest URLs required):
 
@@ -93,9 +91,8 @@ Both Forex ICT EAs include an integrated **native MT5 Economic Calendar blackout
 Both EAs deploy cleanly into your existing `forex-mt5-wine` container without restarting MT5 or interfering with `ma_20_50_200` EAs (`Magic 2050200` / `515200`):
 
 ```bash
-cd /opt/trading-bot/ict_models
-chmod +x scripts/deploy_ict.sh
-./scripts/deploy_ict.sh
+cd /opt/trading-bot
+./scripts/deploy_eas.sh ict_forex
 ```
 
 Then in MT5 **Navigator**: right-click **Expert Advisors → Refresh**.
@@ -104,8 +101,8 @@ Then in MT5 **Navigator**: right-click **Expert Advisors → Refresh**.
 
 ## Strategy Tester Backtesting Guide
 
-1. Open **Strategy Tester** (`Ctrl + R`), pick `ICT_SilverBullet_EA.ex5` or `ICT_2022_Mentorship_EA.ex5`.
+1. Open **Strategy Tester** (`Ctrl + R`), pick `ICT_Forex_SilverBullet_EA.ex5` or `ICT_Forex_2022_EA.ex5`.
 2. Set **Modeling:** `1 minute OHLC` (or `Every tick based on real ticks` for final validation), **Date:** `2–3 years`, and **Forward:** `1/3` (out-of-sample check).
-3. On **Inputs**, right-click → **Load** → choose any of the 8 `sb_*.set` or `ict2022_*.set` presets (pre-configured for Exness `GMT+0`).
+3. On **Inputs**, right-click → **Load** → choose any of the 8 `fx_sb_*.set` or `fx_ict2022_*.set` presets (pre-configured for Exness `GMT+0`).
 4. *(For news-filtered backtests)* Attach any ICT EA once to a live Demo chart so it exports `Common\Files\mt5_high_impact_news.csv`, then run Strategy Tester.
 5. Recommended initial pairs: `EURUSDm`, `GBPUSDm`, `USDJPYm` on **`M5`** or **`M15`**.

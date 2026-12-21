@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Deploy and compile all Expert Advisors + presets across all strategy folders
+# Deploy and compile all Expert Advisors + includes + presets across all strategy folders
 # (or target a single strategy folder / .mq5 file passed as $1).
+# Works seamlessly with both mounted (/workspace/strategies) and non-mounted MT5 containers.
 #
 # Usage:
-#   ./scripts/deploy_eas.sh                            # Deploy & compile all strategies
-#   ./scripts/deploy_eas.sh session_range_breakout     # Deploy & compile one strategy folder
-#   ./scripts/deploy_eas.sh DonchianTurtle_EA.mq5      # Deploy & compile one specific EA
+#   ./scripts/deploy_eas.sh                        # Deploy & compile all 9 EAs (29 presets)
+#   ./scripts/deploy_eas.sh ict_forex              # Deploy & compile one strategy folder
+#   ./scripts/deploy_eas.sh ict_futures            # Deploy & compile Futures ICT suite
+#   ./scripts/deploy_eas.sh ICT_Forex_SilverBullet_EA.mq5 # Deploy & compile one specific EA
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+TARGET_FILTER="${1:-}"
 
 if [ -z "${CONTAINER_NAME:-}" ]; then
     if docker ps --format '{{.Names}}' | grep -qx "forex-mt5-suite"; then
@@ -17,7 +23,6 @@ if [ -z "${CONTAINER_NAME:-}" ]; then
         CONTAINER_NAME="forex-mt5-suite"
     fi
 fi
-TARGET_FILTER="${1:-}"
 
 if ! docker ps --format '{{.Names}}' | grep -qx "${CONTAINER_NAME}"; then
     echo "ERROR: Container '${CONTAINER_NAME}' is not running."
@@ -27,7 +32,51 @@ fi
 
 echo "==> Deploying strategies into container '${CONTAINER_NAME}' (filter='${TARGET_FILTER:-ALL}')..."
 
-docker exec -e TARGET_FILTER="${TARGET_FILTER}" "${CONTAINER_NAME}" bash -euo pipefail -c '
+# Use mounted /workspace/strategies if available; otherwise stage matching folders via docker cp
+STRATEGIES_ROOT="/workspace/strategies"
+STAGED_IN_TMP=0
+
+if ! docker exec "${CONTAINER_NAME}" bash -c '[ -d /workspace/strategies ] && [ -n "$(ls -A /workspace/strategies 2>/dev/null)" ]'; then
+    STRATEGIES_ROOT="/tmp/deploy_stage"
+    STAGED_IN_TMP=1
+    docker exec "${CONTAINER_NAME}" bash -euo pipefail -c 'rm -rf /tmp/deploy_stage && mkdir -p /tmp/deploy_stage'
+
+    STAGED_COUNT=0
+    for HOST_DIR in "${ROOT_DIR}"/*; do
+        [ -d "${HOST_DIR}/src" ] || continue
+        STRAT_NAME="$(basename "${HOST_DIR}")"
+
+        if [ -n "${TARGET_FILTER}" ] && [[ "${TARGET_FILTER}" != *.mq5 ]] && [ "${TARGET_FILTER}" != "${STRAT_NAME}" ]; then
+            continue
+        fi
+        if [[ "${TARGET_FILTER}" == *.mq5 ]] && [ ! -f "${HOST_DIR}/src/${TARGET_FILTER}" ]; then
+            continue
+        fi
+
+        docker exec "${CONTAINER_NAME}" mkdir -p "/tmp/deploy_stage/${STRAT_NAME}"
+        [ -d "${HOST_DIR}/include" ] && docker cp "${HOST_DIR}/include" "${CONTAINER_NAME}:/tmp/deploy_stage/${STRAT_NAME}/"
+        [ -d "${HOST_DIR}/presets" ] && docker cp "${HOST_DIR}/presets" "${CONTAINER_NAME}:/tmp/deploy_stage/${STRAT_NAME}/"
+        docker cp "${HOST_DIR}/src" "${CONTAINER_NAME}:/tmp/deploy_stage/${STRAT_NAME}/"
+        STAGED_COUNT=$((STAGED_COUNT + 1))
+    done
+
+    if [ "${STAGED_COUNT}" -eq 0 ]; then
+        docker exec "${CONTAINER_NAME}" rm -rf /tmp/deploy_stage || true
+        echo "ERROR: No local strategy folder matched filter '${TARGET_FILTER}' under ${ROOT_DIR}."
+        exit 1
+    fi
+
+    docker exec -u root "${CONTAINER_NAME}" chown -R trader:trader /tmp/deploy_stage
+fi
+
+docker exec -e TARGET_FILTER="${TARGET_FILTER}" -e STRATEGIES_ROOT="${STRATEGIES_ROOT}" -e STAGED_IN_TMP="${STAGED_IN_TMP}" "${CONTAINER_NAME}" bash -euo pipefail -c '
+    cleanup() {
+        if [ "${STAGED_IN_TMP}" = "1" ]; then
+            rm -rf /tmp/deploy_stage
+        fi
+    }
+    trap cleanup EXIT
+
     WINEPREFIX="${WINEPREFIX:-/config/.wine}"
 
     MT5_EXE="$(find "${WINEPREFIX}/drive_c/Program Files" "${WINEPREFIX}/drive_c/Program Files (x86)" \
@@ -69,7 +118,7 @@ docker exec -e TARGET_FILTER="${TARGET_FILTER}" "${CONTAINER_NAME}" bash -euo pi
     EA_FILES=()
     PRESET_COUNT=0
 
-    for STRAT_DIR in /workspace/strategies/*; do
+    for STRAT_DIR in "${STRATEGIES_ROOT}"/*; do
         [ -d "${STRAT_DIR}" ] || continue
         STRAT_NAME="$(basename "${STRAT_DIR}")"
 
@@ -78,11 +127,7 @@ docker exec -e TARGET_FILTER="${TARGET_FILTER}" "${CONTAINER_NAME}" bash -euo pi
         fi
 
         if [ -d "${STRAT_DIR}/include" ]; then
-            cp -a "${STRAT_DIR}/include/." "${INCLUDE_DIR}/"
-        fi
-
-        if [ -d "${STRAT_DIR}/include" ]; then
-            cp -rf "${STRAT_DIR}/include/." "${MT5_DIR}/MQL5/Include/"
+            cp -rf "${STRAT_DIR}/include/." "${INCLUDE_DIR}/"
         fi
 
         if [ -d "${STRAT_DIR}/presets" ] && ls "${STRAT_DIR}/presets/"*.set >/dev/null 2>&1; then
@@ -141,7 +186,7 @@ docker exec -e TARGET_FILTER="${TARGET_FILTER}" "${CONTAINER_NAME}" bash -euo pi
         DECODED_LOG=""
         if [ -f "${LOG_UNIX}" ]; then
             DECODED_LOG="$(iconv -f UTF-16LE -t UTF-8 "${LOG_UNIX}" 2>/dev/null | tr -d "\r" || tr -d "\000\r" < "${LOG_UNIX}")"
-            echo "${DECODED_LOG}" | grep -E "compiling|warning|error|Result:" || echo "${DECODED_LOG}"
+            echo "${DECODED_LOG}" | grep -E "compiling|including MQL5\\\\Include\\\\ICT|warning|error|Result:" || echo "${DECODED_LOG}"
         fi
 
         if [ -f "${EX5_PATH}" ] && echo "${DECODED_LOG}" | grep -q "Result: 0 errors"; then

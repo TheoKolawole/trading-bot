@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# Backup MT5 config, chart profiles, compiled EAs, presets, and logs from forex-mt5-suite.
+# Backup MT5 config, chart profiles, compiled EAs, presets, and logs.
 set -euo pipefail
 
-CONTAINER_NAME="${CONTAINER_NAME:-forex-mt5-suite}"
+if [ -z "${CONTAINER_NAME:-}" ]; then
+    if docker ps --format '{{.Names}}' | grep -qx "forex-mt5-suite"; then
+        CONTAINER_NAME="forex-mt5-suite"
+    elif docker ps --format '{{.Names}}' | grep -qx "forex-mt5-wine"; then
+        CONTAINER_NAME="forex-mt5-wine"
+    else
+        CONTAINER_NAME="forex-mt5-suite"
+    fi
+fi
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 TIMESTAMP="$(date -u '+%Y%m%d_%H%M%S')"
 OUT_FILE="${BACKUP_DIR}/mt5_suite_backup_${TIMESTAMP}.tar.gz"
