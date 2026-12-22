@@ -59,12 +59,14 @@ input double               InpMinDispBodyRatio      = 0.45;                    /
 input double               InpMinFVGATR             = 0.20;                    // Minimum FVG Size (x ATR)
 input double               InpMinFVGPips            = 1.2;                     // Minimum FVG Size (Pips)
 input bool                 InpRequirePremiumDisc    = false;                   // Require Discount (Buy) / Premium (Sell) Entry
+input bool                 InpRequireOBConfluence   = false;                   // Require Order Block + FVG Overlap Confluence
 
 input group "=== Optional HTF Directional Bias ==="
 input ENUM_ICT_BIAS_MODE   InpBiasMode              = ICT_BIAS_NONE;           // Directional Bias (None / EMA / Midnight / ICT Structure)
 input ENUM_TIMEFRAMES      InpBiasHTF               = PERIOD_H1;               // HTF Bias Timeframe (H1 for M5, H4 for M15)
 input int                  InpBiasFastEMA           = 20;                      // HTF Bias Fast EMA (only for EMA bias modes)
 input int                  InpBiasSlowEMA           = 50;                      // HTF Bias Slow EMA (only for EMA bias modes)
+input bool                 InpBiasRequirePriceAlign = false;                   // HTF EMA Mode: Require HTF Close > SlowEMA & Slope Alignment
 
 input group "=== Entry Execution, SL, DOL & Barrier Guard ==="
 input ENUM_ICT_ENTRY_STYLE InpEntryStyle            = ICT_ENTRY_RETEST_CLOSE;  // Entry Style (Retest-Close Recommended vs Limit)
@@ -76,6 +78,7 @@ input ENUM_ICT_SL_MODE     InpSLMode                = ICT_SL_SWEEP_EXTREME;    /
 input double               InpSLBufferATR           = 0.20;                    // Extra Buffer Beyond Structural SL (x ATR)
 input double               InpSLATRMultiple         = 2.0;                     // SL ATR Multiple (only for SL_ATR_MULTIPLE)
 input double               InpMinSLPips             = 8.0;                     // Minimum Stop Loss Distance (Pips; skips micro noise)
+input double               InpMinSLATR              = 0.0;                     // Minimum Stop Loss Distance (x ATR; 0 = Off)
 input double               InpMaxSLPips             = 25.0;                    // Maximum Allowed Stop Loss (Pips; 0 = Off)
 input double               InpMaxSLATR              = 4.0;                     // Maximum Allowed Stop Loss (x ATR; 0 = Off)
 input ENUM_ICT_TP_MODE     InpTPMode                = ICT_TP_FIXED_RR;         // Take Profit Mode (Fixed R:R or Unswept Opposing Liq)
@@ -422,6 +425,14 @@ int EvaluateBias(const datetime refBrokerTime)
       if(f[1] > s[1])      htfBias = 1;
       else if(f[1] < s[1]) htfBias = -1;
       else                 return(99);
+
+      if(InpBiasRequirePriceAlign)
+      {
+         double htfClose1 = iClose(_Symbol, InpBiasHTF, 1);
+         if(htfClose1 <= 0.0) return(99);
+         if(htfBias > 0 && (htfClose1 <= s[1] || f[1] < f[2])) return(99);
+         if(htfBias < 0 && (htfClose1 >= s[1] || f[1] > f[2])) return(99);
+      }
    }
    else if(InpBiasMode == ICT_BIAS_HTF_STRUCTURE || InpBiasMode == ICT_BIAS_STRUCT_AND_MIDNIGHT)
    {
@@ -582,7 +593,7 @@ void OnNewBar()
       if(InpRequireLiquiditySweep)
       {
          if(!ICT_DetectLiquiditySweep(_Symbol, _Period, pools, InpSweepLookbackBars,
-                                      InpMinSweepPips * g_pipSize, InpSweepRequireReclaim, dir, sweep))
+                                      InpMinSweepPips * g_pipSize, InpSweepRequireReclaim, dir, sweep, 2))
             continue;
       }
 
@@ -595,8 +606,8 @@ void OnNewBar()
             continue;
       }
 
-      // 2. Scan freshly completed displaced FVG at bar [1] only (high-conviction origin)
-      for(int fvgBar = 1; fvgBar >= 1; fvgBar--)
+      // 2. Scan freshly completed displaced FVG at closed bars [1..2]
+      for(int fvgBar = 1; fvgBar <= 2; fvgBar++)
       {
          if(sweep.valid && sweep.sweepBarIndex < fvgBar + 1)
             continue;
@@ -604,6 +615,9 @@ void OnNewBar()
          SICT_FVG fvg;
          if(!ICT_DetectFVGAtBar(_Symbol, _Period, fvgBar, dir, g_lastATR, g_pipSize,
                                 InpMinFVGATR, InpMinFVGPips, InpMinDispBodyATR, InpMinDispBodyRatio, fvg))
+            continue;
+
+         if(InpRequireOBConfluence && !fvg.hasOBConfluence)
             continue;
 
          if(fvg.thirdBarTime == g_lastSetupFVGTime)
@@ -879,6 +893,8 @@ void SubmitSilverBulletOrder(const SICT_Setup &setup, const SICT_LiquidityPool &
    if(slDist <= 0.0) return;
 
    double minSLDist = MathMax(InpMinSLPips * g_pipSize, minStop);
+   if(InpMinSLATR > 0.0 && atrVal > 0.0)
+      minSLDist = MathMax(minSLDist, atrVal * InpMinSLATR);
    // Skip micro-noise setups (< 70% of MinSL) instead of inflating SL & TP artificially
    if(slDist < minSLDist * 0.70)
    {

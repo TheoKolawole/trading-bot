@@ -53,6 +53,7 @@ input ENUM_TIMEFRAMES      InpBiasHTF               = PERIOD_H1;               /
 input int                  InpBiasFastEMA           = 20;                      // HTF Fast EMA Period (for EMA bias modes)
 input int                  InpBiasSlowEMA           = 50;                      // HTF Slow EMA Period (for EMA bias modes)
 input bool                 InpBiasRequireTrend200   = false;                   // HTF EMA Mode: Also Require 200 EMA Alignment
+input bool                 InpEnforceBiasInNYPMOnly = false;                   // Only Enforce Directional Bias in NY PM KZ (Lon/NYAM Both Sides)
 
 input group "=== Step 2: Futures MTF Liquidity Pools, EQH/EQL & SMT ==="
 input int                  InpSweepLookbackBars     = 20;                      // Max Closed LTF Bars Back for Liquidity Sweep
@@ -82,6 +83,7 @@ input double               InpMinFVGATR             = 0.25;                    /
 input double               InpMinFVGUnits           = 2.0;                     // Minimum FVG Size (Handles/Ticks)
 input bool                 InpRequirePremiumDisc    = true;                    // Enforce Discount (Buy) / Premium (Sell)
 input bool                 InpRequireOTE            = false;                   // Strict OTE Confluence (0.618 - 0.786 Fib)
+input bool                 InpRequireOBConfluence   = false;                   // Require FVG Order Block Confluence (OB=1)
 
 input group "=== Step 4: Entry Execution, Structural SL, Barrier & Liq TP ==="
 input ENUM_FUT_ENTRY_STYLE InpEntryStyle            = FUT_ENTRY_RETEST_CLOSE;  // Entry Style (Retest-Close Recommended vs Limit)
@@ -597,7 +599,7 @@ void OnNewBar()
       return;
    }
 
-   int bias = EvaluateBias2022(closedBarTime);
+   int bias = (InpEnforceBiasInNYPMOnly && kzId != 3) ? 0 : EvaluateBias2022(closedBarTime);
    if(bias == 99) return;
 
    SFUT_LiquidityPool pools[];
@@ -621,7 +623,7 @@ void OnNewBar()
 
       SFUT_SweepEvent sweep;
       if(!FUT_DetectLiquiditySweep(_Symbol, _Period, pools, InpSweepLookbackBars,
-                                   InpMinSweepUnits * g_unitSize, InpSweepRequireReclaim, dir, sweep))
+                                   InpMinSweepUnits * g_unitSize, InpSweepRequireReclaim, dir, sweep, 2))
          continue;
 
       bool hasSMT = false;
@@ -632,13 +634,16 @@ void OnNewBar()
             continue;
       }
 
-      for(int fvgBar = 1; fvgBar >= 1; fvgBar--)
+      for(int fvgBar = 1; fvgBar <= 2; fvgBar++)
       {
          if(sweep.sweepBarIndex < fvgBar + 1) continue;
 
          SFUT_FVG fvg;
          if(!FUT_DetectFVGAtBar(_Symbol, _Period, fvgBar, dir, g_lastATR, g_unitSize,
                                 InpMinFVGATR, InpMinFVGUnits, InpMinDispBodyATR, InpMinDispBodyRatio, fvg))
+            continue;
+
+         if(InpRequireOBConfluence && !fvg.hasOBConfluence)
             continue;
 
          if(fvg.thirdBarTime == g_lastSetupFVGTime)

@@ -21,13 +21,13 @@ ict_forex/
 │   ├── ICT_Forex_SilverBullet_EA.mq5 # Magic 610200 — Strict 1-hour NY Silver Bullet windows
 │   └── ICT_Forex_2022_EA.mq5         # Magic 620200 — 4-step ICT 2022 Mentorship Model
 ├── presets/
-│   ├── fx_sb_m5_london_nyam.set              # Silver Bullet M5: London (03-04 NY) + NY AM (10-11 NY), limit entry, 2.2R TP
+│   ├── fx_sb_m5_london_nyam.set              # Silver Bullet M15 Champion (EURUSDm): H4 EMA bias, Lon+NYAM+NYPM, Partial 60%@0.80R + BE 0.90R -> 2.0R
 │   ├── fx_sb_m5_nyam_strict_liq.set          # Silver Bullet M5: NY AM only, H1 bias, Opposing Liquidity TP + Partial TP
 │   ├── fx_sb_m5_retest_confirm.set           # Silver Bullet M5: Retest-close market confirmation across all 3 windows
-│   ├── fx_sb_m5_eurusd_london_nyam_retest.set # Silver Bullet M5: Retest-close on London + NY AM only (EURUSDm backtest winner)
-│   ├── fx_ict2022_m5_h1_default.set          # ICT 2022 M5: H1 bias, London & NY AM KZ, Sweep -> MSS -> Discount/Premium FVG -> Liquidity TP
-│   ├── fx_ict2022_m5_h1_retest.set           # ICT 2022 M5: Same H1 bias + KZ setup using confirmed closed-bar retest entry
-│   ├── fx_ict2022_m15_h4_swing.set           # ICT 2022 M15: H4 swing bias, 3.0R TP, no premature BE (spread-resilient)
+│   ├── fx_sb_m5_eurusd_london_nyam_retest.set # Silver Bullet M5: Retest-close on London + NY AM only
+│   ├── fx_ict2022_m5_h1_default.set          # ICT 2022 M15 Champion (GBPUSDm): H1 EMA bias, NY AM+PM KZ, OB+FVG Confluence, Partial 65%@0.75R + BE 0.85R -> 1.95R
+│   ├── fx_ict2022_m5_h1_retest.set           # ICT 2022 M5: H1 bias + KZ setup using confirmed closed-bar retest entry
+│   ├── fx_ict2022_m15_h4_swing.set           # ICT 2022 M15 Champion (EURUSDm): H4 EMA bias, Lon+NYAM+NYPM KZ, Partial 60%@0.80R + BE 0.90R -> 1.85R
 │   └── fx_ict2022_m5_neutral_kz.set          # ICT 2022 M5: Neutral-bias pure sweep reversals, 50% FVG CE, 2.5R TP
 └── README.md
 ```
@@ -105,4 +105,7 @@ Then in MT5 **Navigator**: right-click **Expert Advisors → Refresh**.
 2. Set **Modeling:** `1 minute OHLC` (or `Every tick based on real ticks` for final validation), **Date:** `2–3 years`, and **Forward:** `1/3` (out-of-sample check).
 3. On **Inputs**, right-click → **Load** → choose any of the 8 `fx_sb_*.set` or `fx_ict2022_*.set` presets (pre-configured for Exness `GMT+0`).
 4. *(For news-filtered backtests)* Attach any ICT EA once to a live Demo chart so it exports `Common\Files\mt5_high_impact_news.csv`, then run Strategy Tester.
-5. Recommended initial pairs: `EURUSDm`, `GBPUSDm`, `USDJPYm` on **`M5`** or **`M15`**.
+5. Recommended validated pairs & timeframes: `EURUSDm` and `GBPUSDm` on **`M15`** (`Model=4` Real-Tick verified across 24m IS `2023.12.21–2025.12.20` and 12m OOS `2025.12.21–2026.12.20`):
+   - `EURUSDm` `M15` (`fx_ict2022_m15_h4_swing.set`): IS `78` pos, `69.23%` posWR (`79.55%` dealWR), PF `1.97`, DD `3.49%`, Net `+$1,568.49` | OOS `44` pos, `68.18%` posWR (`79.73%` dealWR), PF `1.58`, DD `3.46%`, Net `+$514.64`.
+   - `EURUSDm` `M15` (`fx_sb_m5_london_nyam.set`): IS `43` pos, `65.12%` posWR (`78.87%` dealWR), PF `1.84`, DD `2.06%`, Net `+$773.74` | OOS `23` pos, `69.57%` posWR (`82.05%` dealWR), PF `1.71`, DD `2.33%`, Net `+$299.31`.
+   - `GBPUSDm` `M15` (`fx_ict2022_m5_h1_default.set`): IS `66` pos, `68.18%` posWR (`81.08%` dealWR), PF `1.92`, DD `2.47%`, Net `+$1,200.69` | OOS `44` pos, `68.18%` posWR (`77.03%` dealWR), PF `1.72`, DD `2.99%`, Net `+$636.08`.

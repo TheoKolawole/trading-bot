@@ -383,7 +383,8 @@ bool ICT_DetectLiquiditySweep(const string symbol, const ENUM_TIMEFRAMES tf,
                               const SICT_LiquidityPool &pools[],
                               const int lookbackBars, const double minSweepDist,
                               const bool requireReclaimClose, const int directionFilter,
-                              SICT_SweepEvent &outSweep)
+                              SICT_SweepEvent &outSweep,
+                              const int minSweepBar = 1)
 {
    ZeroMemory(outSweep);
    outSweep.valid = false;
@@ -393,144 +394,152 @@ bool ICT_DetectLiquiditySweep(const string symbol, const ENUM_TIMEFRAMES tf,
 
    int totalBars = Bars(symbol, tf);
    int maxScan   = MathMin(lookbackBars, totalBars - 5);
-   if(maxScan < 1) return(false);
+   int startBar  = MathMax(1, minSweepBar);
+   if(maxScan < startBar) return(false);
 
    double ltfATR        = ICT_CalcSimpleATR(symbol, tf, 14, 1);
    double strictBreak   = (ltfATR > 0.0) ? (ltfATR * 2.0) : DBL_MAX;
    double runawayBreak  = (ltfATR > 0.0) ? (ltfATR * 3.5) : DBL_MAX;
    double latestClose   = iClose(symbol, tf, 1);
 
-   for(int p = 0; p < poolCount; p++)
+   // Prioritize major external/session pools across [startBar..maxScan] before local swings
+   for(int pass = 0; pass < 2; pass++)
    {
-      if(!pools[p].isBuySide && directionFilter < 0) continue;
-      if(pools[p].isBuySide  && directionFilter > 0) continue;
-
-      double lvl = pools[p].price;
-
-      for(int b = 1; b <= maxScan; b++)
+      bool wantMajor = (pass == 0);
+      for(int b = startBar; b <= maxScan; b++)
       {
          datetime bTime = iTime(symbol, tf, b);
-         if(bTime == 0 || pools[p].refTime >= bTime)
+         if(bTime == 0)
             break;
 
          double bHigh  = iHigh(symbol, tf, b);
          double bLow   = iLow(symbol,  tf, b);
          double bClose = iClose(symbol, tf, b);
 
-         // Bullish setup: Sell-Side Liquidity (SSL) swept below pool price
-         if(!pools[p].isBuySide)
+         for(int p = 0; p < poolCount; p++)
          {
-            if(bLow <= lvl - minSweepDist)
+            if(pools[p].isMajor != wantMajor) continue;
+            if(!pools[p].isBuySide && directionFilter < 0) continue;
+            if(pools[p].isBuySide  && directionFilter > 0) continue;
+            if(pools[p].refTime >= bTime) continue;
+
+            double lvl = pools[p].price;
+
+            // Bullish setup: Sell-Side Liquidity (SSL) swept below pool price
+            if(!pools[p].isBuySide)
             {
-               // 1. Full freshness check back to refTime (eliminates 48-bar amnesia bug!)
-               bool freshPool = true;
-               int maxFresh   = MathMin(totalBars - 2, b + 2200);
-               for(int k = b + 1; k <= maxFresh; k++)
+               if(bLow <= lvl - minSweepDist)
                {
-                  if(iTime(symbol, tf, k) <= pools[p].refTime) break;
-                  if(iLow(symbol, tf, k) <= lvl - minSweepDist)
+                  // 1. Full freshness check back to refTime (eliminates 48-bar amnesia bug!)
+                  bool freshPool = true;
+                  int maxFresh   = MathMin(totalBars - 2, b + 2200);
+                  for(int k = b + 1; k <= maxFresh; k++)
                   {
-                     freshPool = false;
-                     break;
+                     if(iTime(symbol, tf, k) <= pools[p].refTime) break;
+                     if(iLow(symbol, tf, k) <= lvl - minSweepDist)
+                     {
+                        freshPool = false;
+                        break;
+                     }
                   }
-               }
-               if(!freshPool)
-                  continue;
-
-               // 2. Surgical sweep-extreme scan [b-2..b+1] + optional reclaim / extreme crash check
-               int    closesBelow  = 0;
-               bool   anyReclaim   = (bClose > lvl) || (latestClose > lvl);
-               bool   strictCrash  = false;
-               bool   runawayCrash = false;
-               double extreme      = bLow;
-
-               for(int e = MathMax(1, b - 2); e <= MathMin(maxScan, b + 1); e++)
-               {
-                  double eLow   = iLow(symbol,  tf, e);
-                  double eClose = iClose(symbol, tf, e);
-                  if(eLow < extreme) extreme = eLow;
-                  if(eClose < lvl) closesBelow++;
-                  else             anyReclaim = true;
-                  if((lvl - eClose) > strictBreak)  strictCrash  = true;
-                  if((lvl - eClose) > runawayBreak) runawayCrash = true;
-               }
-
-               if(requireReclaimClose)
-               {
-                  if(strictCrash || closesBelow > 3 || !anyReclaim || latestClose < lvl - (ltfATR * 0.15))
+                  if(!freshPool)
                      continue;
-               }
-               else
-               {
-                  if(runawayCrash && ltfATR > 0.0 && (lvl - latestClose) > (ltfATR * 2.0))
-                     continue;
-               }
 
-               outSweep.valid         = true;
-               outSweep.direction     = 1;
-               outSweep.sweepBarIndex = b;
-               outSweep.sweepBarTime  = bTime;
-               outSweep.sweptLevel    = lvl;
-               outSweep.sweepExtreme  = extreme;
-               outSweep.poolLabel     = pools[p].label;
-               return(true);
+                  // 2. Surgical sweep-extreme scan [b-2..b+1] + optional reclaim / extreme crash check
+                  int    closesBelow  = 0;
+                  bool   anyReclaim   = (bClose > lvl) || (latestClose > lvl);
+                  bool   strictCrash  = false;
+                  bool   runawayCrash = false;
+                  double extreme      = bLow;
+
+                  for(int e = MathMax(1, b - 2); e <= MathMin(maxScan, b + 1); e++)
+                  {
+                     double eLow   = iLow(symbol,  tf, e);
+                     double eClose = iClose(symbol, tf, e);
+                     if(eLow < extreme) extreme = eLow;
+                     if(eClose < lvl) closesBelow++;
+                     else             anyReclaim = true;
+                     if((lvl - eClose) > strictBreak)  strictCrash  = true;
+                     if((lvl - eClose) > runawayBreak) runawayCrash = true;
+                  }
+
+                  if(requireReclaimClose)
+                  {
+                     if(strictCrash || closesBelow > 3 || !anyReclaim || latestClose < lvl - (ltfATR * 0.15))
+                        continue;
+                  }
+                  else
+                  {
+                     if(runawayCrash && ltfATR > 0.0 && (lvl - latestClose) > (ltfATR * 2.0))
+                        continue;
+                  }
+
+                  outSweep.valid         = true;
+                  outSweep.direction     = 1;
+                  outSweep.sweepBarIndex = b;
+                  outSweep.sweepBarTime  = bTime;
+                  outSweep.sweptLevel    = lvl;
+                  outSweep.sweepExtreme  = extreme;
+                  outSweep.poolLabel     = pools[p].label;
+                  return(true);
+               }
             }
-         }
-         // Bearish setup: Buy-Side Liquidity (BSL) swept above pool price
-         else
-         {
-            if(bHigh >= lvl + minSweepDist)
+            // Bearish setup: Buy-Side Liquidity (BSL) swept above pool price
+            else
             {
-               bool freshPool = true;
-               int maxFresh   = MathMin(totalBars - 2, b + 2200);
-               for(int k = b + 1; k <= maxFresh; k++)
+               if(bHigh >= lvl + minSweepDist)
                {
-                  if(iTime(symbol, tf, k) <= pools[p].refTime) break;
-                  if(iHigh(symbol, tf, k) >= lvl + minSweepDist)
+                  bool freshPool = true;
+                  int maxFresh   = MathMin(totalBars - 2, b + 2200);
+                  for(int k = b + 1; k <= maxFresh; k++)
                   {
-                     freshPool = false;
-                     break;
+                     if(iTime(symbol, tf, k) <= pools[p].refTime) break;
+                     if(iHigh(symbol, tf, k) >= lvl + minSweepDist)
+                     {
+                        freshPool = false;
+                        break;
+                     }
                   }
-               }
-               if(!freshPool)
-                  continue;
-
-               int    closesAbove  = 0;
-               bool   anyReclaim   = (bClose < lvl) || (latestClose < lvl);
-               bool   strictCrash  = false;
-               bool   runawayCrash = false;
-               double extreme      = bHigh;
-
-               for(int e = MathMax(1, b - 2); e <= MathMin(maxScan, b + 1); e++)
-               {
-                  double eHigh  = iHigh(symbol,  tf, e);
-                  double eClose = iClose(symbol, tf, e);
-                  if(eHigh > extreme) extreme = eHigh;
-                  if(eClose > lvl) closesAbove++;
-                  else             anyReclaim = true;
-                  if((eClose - lvl) > strictBreak)  strictCrash  = true;
-                  if((eClose - lvl) > runawayBreak) runawayCrash = true;
-               }
-
-               if(requireReclaimClose)
-               {
-                  if(strictCrash || closesAbove > 3 || !anyReclaim || latestClose > lvl + (ltfATR * 0.15))
+                  if(!freshPool)
                      continue;
-               }
-               else
-               {
-                  if(runawayCrash && ltfATR > 0.0 && (latestClose - lvl) > (ltfATR * 2.0))
-                     continue;
-               }
 
-               outSweep.valid         = true;
-               outSweep.direction     = -1;
-               outSweep.sweepBarIndex = b;
-               outSweep.sweepBarTime  = bTime;
-               outSweep.sweptLevel    = lvl;
-               outSweep.sweepExtreme  = extreme;
-               outSweep.poolLabel     = pools[p].label;
-               return(true);
+                  int    closesAbove  = 0;
+                  bool   anyReclaim   = (bClose < lvl) || (latestClose < lvl);
+                  bool   strictCrash  = false;
+                  bool   runawayCrash = false;
+                  double extreme      = bHigh;
+
+                  for(int e = MathMax(1, b - 2); e <= MathMin(maxScan, b + 1); e++)
+                  {
+                     double eHigh  = iHigh(symbol,  tf, e);
+                     double eClose = iClose(symbol, tf, e);
+                     if(eHigh > extreme) extreme = eHigh;
+                     if(eClose > lvl) closesAbove++;
+                     else             anyReclaim = true;
+                     if((eClose - lvl) > strictBreak)  strictCrash  = true;
+                     if((eClose - lvl) > runawayBreak) runawayCrash = true;
+                  }
+
+                  if(requireReclaimClose)
+                  {
+                     if(strictCrash || closesAbove > 3 || !anyReclaim || latestClose > lvl + (ltfATR * 0.15))
+                        continue;
+                  }
+                  else
+                  {
+                     if(runawayCrash && ltfATR > 0.0 && (latestClose - lvl) > (ltfATR * 2.0))
+                        continue;
+                  }
+
+                  outSweep.valid         = true;
+                  outSweep.direction     = -1;
+                  outSweep.sweepBarIndex = b;
+                  outSweep.sweepBarTime  = bTime;
+                  outSweep.sweptLevel    = lvl;
+                  outSweep.sweepExtreme  = extreme;
+                  outSweep.poolLabel     = pools[p].label;
+                  return(true);
+               }
             }
          }
       }
@@ -692,7 +701,7 @@ bool ICT_ConfirmMSS(const string symbol, const ENUM_TIMEFRAMES tf,
    outMSSLevel = 0.0;
 
    int impulseBar  = fvgThirdBar + 1;
-   int searchStart = MathMax(impulseBar + 1, swingRight + 1);
+   int searchStart = impulseBar + 1;
    int searchEnd   = MathMin(Bars(symbol, tf) - swingLeft - 2, fvgThirdBar + maxSwingsLookback);
    if(searchEnd < searchStart)
       return(false);
@@ -700,12 +709,16 @@ bool ICT_ConfirmMSS(const string symbol, const ENUM_TIMEFRAMES tf,
    double brokenLevel = 0.0;
    int    swingBar    = -1;
 
-   // Strict confirmed fractal swing MSS (filters low-probability micro-bump breaks)
+   // Confirmed fractal swing MSS, plus V-reversal pre-impulse opposing swing when sweep-anchored
    for(int i = searchStart; i <= searchEnd; i++)
    {
       if(direction > 0)
       {
-         if(ICT_IsConfirmedSwingHigh(symbol, tf, i, swingLeft, swingRight))
+         bool isConfirmed = ICT_IsConfirmedSwingHigh(symbol, tf, i, swingLeft, swingRight);
+         bool isVReversal = (!isConfirmed && sweepBarIndex > 0 &&
+                             i >= impulseBar + 2 && i <= sweepBarIndex + 4 &&
+                             ICT_IsPreImpulseOpposingSwing(symbol, tf, i, impulseBar, swingLeft, swingRight, true));
+         if(isConfirmed || isVReversal)
          {
             brokenLevel = iHigh(symbol, tf, i);
             swingBar    = i;
@@ -714,7 +727,11 @@ bool ICT_ConfirmMSS(const string symbol, const ENUM_TIMEFRAMES tf,
       }
       else if(direction < 0)
       {
-         if(ICT_IsConfirmedSwingLow(symbol, tf, i, swingLeft, swingRight))
+         bool isConfirmed = ICT_IsConfirmedSwingLow(symbol, tf, i, swingLeft, swingRight);
+         bool isVReversal = (!isConfirmed && sweepBarIndex > 0 &&
+                             i >= impulseBar + 2 && i <= sweepBarIndex + 4 &&
+                             ICT_IsPreImpulseOpposingSwing(symbol, tf, i, impulseBar, swingLeft, swingRight, false));
+         if(isConfirmed || isVReversal)
          {
             brokenLevel = iLow(symbol, tf, i);
             swingBar    = i;

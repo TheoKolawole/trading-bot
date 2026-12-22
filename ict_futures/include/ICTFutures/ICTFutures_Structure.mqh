@@ -375,7 +375,7 @@ bool FUT_DetectLiquiditySweep(const string symbol, const ENUM_TIMEFRAMES tf,
                               const SFUT_LiquidityPool &pools[],
                               const int lookbackBars, const double minSweepDist,
                               const bool requireReclaimClose, const int directionFilter,
-                              SFUT_SweepEvent &outSweep)
+                              SFUT_SweepEvent &outSweep, const int minSweepBar = 1)
 {
    ZeroMemory(outSweep);
    outSweep.valid = false;
@@ -385,29 +385,30 @@ bool FUT_DetectLiquiditySweep(const string symbol, const ENUM_TIMEFRAMES tf,
 
    int totalBars = Bars(symbol, tf);
    int maxScan   = MathMin(lookbackBars, totalBars - 5);
-   if(maxScan < 1) return(false);
+   int startBar  = MathMax(1, minSweepBar);
+   if(maxScan < startBar) return(false);
 
    double ltfATR        = FUT_CalcSimpleATR(symbol, tf, 14, 1);
    double strictBreak   = (ltfATR > 0.0) ? (ltfATR * 2.0) : DBL_MAX;
    double runawayBreak  = (ltfATR > 0.0) ? (ltfATR * 3.5) : DBL_MAX;
    double latestClose   = iClose(symbol, tf, 1);
 
-   for(int p = 0; p < poolCount; p++)
+   for(int b = startBar; b <= maxScan; b++)
    {
-      if(!pools[p].isBuySide && directionFilter < 0) continue;
-      if(pools[p].isBuySide  && directionFilter > 0) continue;
+      datetime bTime = iTime(symbol, tf, b);
+      if(bTime == 0) break;
 
-      double lvl = pools[p].price;
+      double bHigh  = iHigh(symbol, tf, b);
+      double bLow   = iLow(symbol,  tf, b);
+      double bClose = iClose(symbol, tf, b);
 
-      for(int b = 1; b <= maxScan; b++)
+      for(int p = 0; p < poolCount; p++)
       {
-         datetime bTime = iTime(symbol, tf, b);
-         if(bTime == 0 || pools[p].refTime >= bTime)
-            break;
+         if(!pools[p].isBuySide && directionFilter < 0) continue;
+         if(pools[p].isBuySide  && directionFilter > 0) continue;
+         if(pools[p].refTime >= bTime) continue;
 
-         double bHigh  = iHigh(symbol, tf, b);
-         double bLow   = iLow(symbol,  tf, b);
-         double bClose = iClose(symbol, tf, b);
+         double lvl = pools[p].price;
 
          if(!pools[p].isBuySide)
          {
@@ -671,16 +672,18 @@ bool FUT_ConfirmMSS(const string symbol, const ENUM_TIMEFRAMES tf,
    double brokenLevel = 0.0;
    int    swingBar    = -1;
 
-   // Strict confirmed fractal swing MSS (filters low-probability micro-bump breaks)
+   // Confirmed fractal swing MSS or pre-impulse V-reversal opposing swing
    for(int i = searchStart; i <= searchEnd; i++)
    {
-      if(direction > 0 && FUT_IsConfirmedSwingHigh(symbol, tf, i, swingLeft, swingRight))
+      if(direction > 0 && (FUT_IsConfirmedSwingHigh(symbol, tf, i, swingLeft, swingRight) ||
+                           FUT_IsPreImpulseOpposingSwing(symbol, tf, i, impulseBar, swingLeft, swingRight, true)))
       {
          brokenLevel = iHigh(symbol, tf, i);
          swingBar    = i;
          break;
       }
-      if(direction < 0 && FUT_IsConfirmedSwingLow(symbol, tf, i, swingLeft, swingRight))
+      if(direction < 0 && (FUT_IsConfirmedSwingLow(symbol, tf, i, swingLeft, swingRight) ||
+                           FUT_IsPreImpulseOpposingSwing(symbol, tf, i, impulseBar, swingLeft, swingRight, false)))
       {
          brokenLevel = iLow(symbol, tf, i);
          swingBar    = i;

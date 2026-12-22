@@ -46,6 +46,7 @@ input ENUM_TIMEFRAMES      InpBiasHTF               = PERIOD_H1;               /
 input int                  InpBiasFastEMA           = 20;                      // HTF Fast EMA Period (for EMA bias modes)
 input int                  InpBiasSlowEMA           = 50;                      // HTF Slow EMA Period (for EMA bias modes)
 input bool                 InpBiasRequireTrend200   = false;                   // HTF EMA Mode: Also Require 200 EMA Alignment
+input bool                 InpBiasRequirePriceAlign = false;                   // HTF EMA Mode: Require HTF Close > SlowEMA & Slope Alignment
 
 input group "=== Step 2: MTF Liquidity Pools, EQH/EQL, SMT & Sweep ==="
 input int                  InpSweepLookbackBars     = 20;                      // Max Closed LTF Bars Back for Liquidity Sweep
@@ -73,6 +74,7 @@ input double               InpMinFVGATR             = 0.25;                    /
 input double               InpMinFVGPips            = 1.5;                     // Minimum FVG Size (Pips)
 input bool                 InpRequirePremiumDisc    = true;                    // Enforce Discount (<50% Buy) / Premium (>50% Sell)
 input bool                 InpRequireOTE            = false;                   // Strict OTE Confluence (0.618 - 0.786 Fib Zone)
+input bool                 InpRequireOBConfluence   = false;                   // Require Order Block + FVG Overlap Confluence
 
 input group "=== Step 4: Entry Execution, SL, Barrier Guard & Liquidity TP ==="
 input ENUM_ICT_ENTRY_STYLE InpEntryStyle            = ICT_ENTRY_RETEST_CLOSE;  // Entry Style (Retest-Close Recommended vs Limit)
@@ -84,6 +86,7 @@ input ENUM_ICT_SL_MODE     InpSLMode                = ICT_SL_SWEEP_EXTREME;    /
 input double               InpSLBufferATR           = 0.25;                    // Extra Buffer Beyond Structural SL (x ATR)
 input double               InpSLATRMultiple         = 2.0;                     // SL ATR Multiple (for SL_ATR_MULTIPLE mode)
 input double               InpMinSLPips             = 8.0;                     // Minimum Stop Loss Distance (Pips; skips micro noise)
+input double               InpMinSLATR              = 0.0;                     // Minimum Stop Loss Distance (x ATR; 0 = Off)
 input double               InpMaxSLPips             = 25.0;                    // Maximum Allowed Stop Loss (Pips; 0 = Off)
 input double               InpMaxSLATR              = 4.0;                     // Maximum Allowed Stop Loss (x ATR; 0 = Off)
 input ENUM_ICT_TP_MODE     InpTPMode                = ICT_TP_OPPOSING_LIQUIDITY; // Take Profit Mode (Unswept Opposing Liq)
@@ -428,6 +431,14 @@ int EvaluateBias2022(const datetime refBrokerTime)
       else if(f[1] < s[1]) htfBias = -1;
       else                 return(99);
 
+      if(InpBiasRequirePriceAlign)
+      {
+         double htfClose1 = iClose(_Symbol, InpBiasHTF, 1);
+         if(htfClose1 <= 0.0) return(99);
+         if(htfBias > 0 && (htfClose1 <= s[1] || f[1] < f[2])) return(99);
+         if(htfBias < 0 && (htfClose1 >= s[1] || f[1] > f[2])) return(99);
+      }
+
       if(InpBiasRequireTrend200)
       {
          double tr[];
@@ -588,7 +599,7 @@ void OnNewBar()
       // Step 2: Mandatory Liquidity Sweep in this direction
       SICT_SweepEvent sweep;
       if(!ICT_DetectLiquiditySweep(_Symbol, _Period, pools, InpSweepLookbackBars,
-                                   InpMinSweepPips * g_pipSize, InpSweepRequireReclaim, dir, sweep))
+                                   InpMinSweepPips * g_pipSize, InpSweepRequireReclaim, dir, sweep, 2))
          continue;
 
       bool hasSMT = false;
@@ -599,8 +610,8 @@ void OnNewBar()
             continue;
       }
 
-      // Step 3: Freshly completed displaced FVG at bar [1] only (high-conviction origin)
-      for(int fvgBar = 1; fvgBar >= 1; fvgBar--)
+      // Step 3: Freshly completed displaced FVG at closed bars [1..2]
+      for(int fvgBar = 1; fvgBar <= 2; fvgBar++)
       {
          if(sweep.sweepBarIndex < fvgBar + 1)
             continue;
@@ -608,6 +619,9 @@ void OnNewBar()
          SICT_FVG fvg;
          if(!ICT_DetectFVGAtBar(_Symbol, _Period, fvgBar, dir, g_lastATR, g_pipSize,
                                 InpMinFVGATR, InpMinFVGPips, InpMinDispBodyATR, InpMinDispBodyRatio, fvg))
+            continue;
+
+         if(InpRequireOBConfluence && !fvg.hasOBConfluence)
             continue;
 
          if(fvg.thirdBarTime == g_lastSetupFVGTime)
@@ -886,6 +900,8 @@ void Submit2022Order(const SICT_Setup &setup, const SICT_LiquidityPool &pools[],
    if(slDist <= 0.0) return;
 
    double minSLDist = MathMax(InpMinSLPips * g_pipSize, minStop);
+   if(InpMinSLATR > 0.0 && atrVal > 0.0)
+      minSLDist = MathMax(minSLDist, atrVal * InpMinSLATR);
    if(slDist < minSLDist * 0.70)
    {
       BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
