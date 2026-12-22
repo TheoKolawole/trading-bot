@@ -15,9 +15,12 @@ Broker symbols seen in the presets and docs use an Exness-style suffix (e.g. `GB
 ```text
 trading-bot/
 ├── README.md                 Human deployment guide (VPS, noVNC, backtesting advice)
-├── TRADING_GUIDE.md          Human go-to reference for all 9 EAs, 29 .set presets & ICT input dictionary
-├── AGENT_SETUP_SPEC.md       Full step-by-step setup & deployment specification for AI agents (Phases 0-7 + gates)
 ├── AGENTS.md                 This file
+├── docs/
+│   ├── README.md             Master documentation index
+│   ├── SYSTEM_DOCUMENTATION.md  Full natural + technical system manual (ICT setups, rules, migration)
+│   ├── TRADING_GUIDE.md      Human go-to reference for EAs, .set presets & ICT input dictionary
+│   └── AGENT_SETUP_SPEC.md   Full step-by-step setup & deployment specification for AI agents (Phases 0-7 + gates)
 ├── docker-compose.yml        Service mt5-wine / container forex-mt5-suite
 ├── .env.example              TZ, VNC_PASSWORD, CPU/MEM limits, MT5 installer
 ├── docker/Dockerfile         Ubuntu 22.04, winehq-staging 12.0~rc3 (pinned and held), noVNC v1.5.0, user `trader` (uid 1000)
@@ -136,7 +139,7 @@ Runtime facts:
 
 ## 9. Suggested reading order for a new agent
 
-1. This file (`AGENTS.md`), then [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) if provisioning or deploying on a VPS.
-2. [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) and the strategy `README.md` for the EA you will touch.
+1. This file (`AGENTS.md`), then [`docs/AGENT_SETUP_SPEC.md`](./docs/AGENT_SETUP_SPEC.md) if provisioning or deploying on a VPS.
+2. [`docs/TRADING_GUIDE.md`](./docs/TRADING_GUIDE.md), [`docs/SYSTEM_DOCUMENTATION.md`](./docs/SYSTEM_DOCUMENTATION.md), and the strategy `README.md` for the EA you will touch.
 3. The EA's `OnInit`, `OnTick` and signal functions, and its `.set` presets.
 4. `scripts/deploy_eas.sh`, to see exactly how your change will be compiled and installed.

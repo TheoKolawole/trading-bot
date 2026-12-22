@@ -1,6 +1,6 @@
 # Complete System Documentation — Trading Bot Suite (`v1.22`)
 
-> **Companion Docs:** [`README.md`](./README.md) (deployment overview) · [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) (quick-reference `.set` handbook) · [`ict_forex/README.md`](./ict_forex/README.md) · [`ict_futures/README.md`](./ict_futures/README.md) · [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) · [`AGENTS.md`](./AGENTS.md)
+> **Companion Docs:** [`docs/README.md`](./README.md) (docs index) · [`README.md`](../README.md) (deployment overview) · [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) (quick-reference `.set` handbook) · [`ict_forex/README.md`](../ict_forex/README.md) · [`ict_futures/README.md`](../ict_futures/README.md) · [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) · [`AGENTS.md`](../AGENTS.md)
 
 This document provides **both a plain-English (natural) guide and a complete technical specification** of the entire trading bot system—covering every ICT strategy setup, underlying algorithm, mathematical rule, risk/safety guard, companion strategy, bridge telemetry protocol, web dashboard, and Dockerized VPS architecture.
 
@@ -146,7 +146,7 @@ OnNewBar()   [Evaluates ONLY closed bars i >= 1; zero bar-[0] lookahead]
 
 ## 6. Exact New York Time & DST Conversion Engine
 
-Implemented in [`ICTForex_Time.mqh`](./ict_forex/include/ICTForex/ICTForex_Time.mqh) and [`ICTFutures_Time.mqh`](./ict_futures/include/ICTFutures/ICTFutures_Time.mqh):
+Implemented in [`ICTForex_Time.mqh`](../ict_forex/include/ICTForex/ICTForex_Time.mqh) and [`ICTFutures_Time.mqh`](../ict_futures/include/ICTFutures/ICTFutures_Time.mqh):
 
 ### 6.1 Broker → UTC → `America/New_York` Formula
 1. **Standard UTC estimate:**
@@ -289,7 +289,7 @@ Auto-resolves sibling symbols while preserving broker suffixes (`EURUSDm ↔ GBP
 
 ## 12. Smart 2-Tier Native Economic Calendar News Filter
 
-Implemented in [`ICTForex_NewsFilter.mqh`](./ict_forex/include/ICTForex/ICTForex_NewsFilter.mqh) and [`ICTFutures_NewsFilter.mqh`](./ict_futures/include/ICTFutures/ICTFutures_NewsFilter.mqh):
+Implemented in [`ICTForex_NewsFilter.mqh`](../ict_forex/include/ICTForex/ICTForex_NewsFilter.mqh) and [`ICTFutures_NewsFilter.mqh`](../ict_futures/include/ICTFutures/ICTFutures_NewsFilter.mqh):
 
 - **Zero External Dependencies:** Reads MT5's native calendar live and auto-exports `2020–present` Medium/High events (`importance >= 2`) to `Common\Files\mt5_high_impact_news.csv` (`timestamp;currency;importance;title`) so Strategy Tester runs filter historical news via `O(log N)` binary search.
 - **Smart 2-Tier Classification (`InpSmartNewsTiering = true`):**
@@ -325,15 +325,15 @@ Tuning across `Exness-MT5Trial9` (`GMT+0`, `DST_NONE`) over 3 full years (`2023.
 
 | Preset | Symbol / TF | Modeling | IS Trades | IS WR | IS PF | IS MaxDD | IS Net | OOS Trades | OOS WR | OOS PF | OOS MaxDD | OOS Net |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| [`fx_ict2022_m15_h4_swing.set`](./ict_forex/presets/fx_ict2022_m15_h4_swing.set) (`2022` `620200`) | `EURUSDm` `M15` | **Model=4** | `78` (`3.25/m`) | `69.23%` *(deal `79.55%`)* | **`1.97`** | `3.49%` | `+$1,568.49` | `44` (`3.67/m`) | `68.18%` *(deal `79.73%`)* | **`1.58`** | `3.46%` | `+$514.64` |
-| [`fx_sb_m5_london_nyam.set`](./ict_forex/presets/fx_sb_m5_london_nyam.set) (`SB` `610200`) | `EURUSDm` `M15` | **Model=4** | `43` (`1.79/m`) | `65.12%` *(deal `78.87%`)* | **`1.84`** | `2.06%` | `+$773.74` | `23` (`1.92/m`) | `69.57%` *(deal `82.05%`)* | **`1.71`** | `2.33%` | `+$299.31` |
-| [`fx_ict2022_m5_h1_default.set`](./ict_forex/presets/fx_ict2022_m5_h1_default.set) (`2022` `620200`) | `GBPUSDm` `M15` | **Model=4** | `66` (`2.75/m`) | `68.18%` *(deal `81.08%`)* | **`1.92`** | `2.47%` | `+$1,200.69` | `44` (`3.67/m`) | `68.18%` *(deal `77.03%`)* | **`1.72`** | `2.99%` | `+$636.08` |
-| [`fut_ict2022_es_us500_m5_retest.set`](./ict_futures/presets/fut_ict2022_es_us500_m5_retest.set) (`2022` `640200`) | `US500m` `M5` | **Model=4** | `109` (`4.54/m`) | `63.30%` | **`1.74`** | `4.80%` Eq (`3.87%` Bal) | `+$2,504.08` | `87` (`7.25/m`) | `67.82%` | **`1.53`** | `5.91%` Eq (`4.81%` Bal) | `+$1,120.27` |
-| [`fut_sb_es_us500_m5_retest.set`](./ict_futures/presets/fut_sb_es_us500_m5_retest.set) (`SB` `630200`) | `US500m` `M5` | **Model=4** | `83` (`3.46/m`) | `61.45%` | **`1.59`** | `4.02%` Eq (`3.12%` Bal) | `+$1,524.15` | `49` (`4.08/m`) | `71.43%` | **`2.14`** | `3.30%` Eq (`2.18%` Bal) | `+$1,119.46` |
-| [`fut_sb_nq_ustec_m5_retest.set`](./ict_futures/presets/fut_sb_nq_ustec_m5_retest.set) (`SB` `630200`) | `USTECm` `M5` | **Model=4** *(IS / Dec)* | `62` (`2.58/m`) | `64.52%` | **`1.52`** | `5.81%` Eq (`5.74%` Bal) | `+$875.42` | `2` *(`12.11–12.20`, HQ `100%`)* | `100.00%` | `—` | `0.86%` Eq | `+$244.74` |
-| [`fut_sb_nq_ustec_m5_retest.set`](./ict_futures/presets/fut_sb_nq_ustec_m5_retest.set) (`SB` `630200`) | `USTECm` `M5` | **Model=1** | `62` (`2.58/m`) | `64.52%` | **`1.58`** | `5.80%` Eq (`5.73%` Bal) | `+$980.46` | `30` (`2.50/m`) | `66.67%` | **`1.73`** | `3.95%` Eq (`2.52%` Bal) | `+$558.20` |
-| [`fut_ict2022_nq_ustec_m5_retest.set`](./ict_futures/presets/fut_ict2022_nq_ustec_m5_retest.set) (`2022` `640200`) | `USTECm` `M5` | **Model=4** *(IS / Dec)* | `65` (`2.71/m`) | `63.08%` | `1.44` | `6.48%` Eq (`6.41%` Bal) | `+$819.72` | `2` *(`12.11–12.20`, HQ `100%`)* | `100.00%` | `—` | `0.86%` Eq | `+$237.88` |
-| [`fut_ict2022_nq_ustec_m5_retest.set`](./ict_futures/presets/fut_ict2022_nq_ustec_m5_retest.set) (`2022` `640200`) | `USTECm` `M5` | **Model=1** | `65` (`2.71/m`) | `63.08%` | **`1.52`** | `6.46%` Eq (`6.39%` Bal) | `+$967.93` | `32` (`2.67/m`) | `65.62%` | **`1.59`** | `2.75%` Eq (`2.17%` Bal) | `+$488.65` |
+| [`fx_ict2022_m15_h4_swing.set`](../ict_forex/presets/fx_ict2022_m15_h4_swing.set) (`2022` `620200`) | `EURUSDm` `M15` | **Model=4** | `78` (`3.25/m`) | `69.23%` *(deal `79.55%`)* | **`1.97`** | `3.49%` | `+$1,568.49` | `44` (`3.67/m`) | `68.18%` *(deal `79.73%`)* | **`1.58`** | `3.46%` | `+$514.64` |
+| [`fx_sb_m5_london_nyam.set`](../ict_forex/presets/fx_sb_m5_london_nyam.set) (`SB` `610200`) | `EURUSDm` `M15` | **Model=4** | `43` (`1.79/m`) | `65.12%` *(deal `78.87%`)* | **`1.84`** | `2.06%` | `+$773.74` | `23` (`1.92/m`) | `69.57%` *(deal `82.05%`)* | **`1.71`** | `2.33%` | `+$299.31` |
+| [`fx_ict2022_m5_h1_default.set`](../ict_forex/presets/fx_ict2022_m5_h1_default.set) (`2022` `620200`) | `GBPUSDm` `M15` | **Model=4** | `66` (`2.75/m`) | `68.18%` *(deal `81.08%`)* | **`1.92`** | `2.47%` | `+$1,200.69` | `44` (`3.67/m`) | `68.18%` *(deal `77.03%`)* | **`1.72`** | `2.99%` | `+$636.08` |
+| [`fut_ict2022_es_us500_m5_retest.set`](../ict_futures/presets/fut_ict2022_es_us500_m5_retest.set) (`2022` `640200`) | `US500m` `M5` | **Model=4** | `109` (`4.54/m`) | `63.30%` | **`1.74`** | `4.80%` Eq (`3.87%` Bal) | `+$2,504.08` | `87` (`7.25/m`) | `67.82%` | **`1.53`** | `5.91%` Eq (`4.81%` Bal) | `+$1,120.27` |
+| [`fut_sb_es_us500_m5_retest.set`](../ict_futures/presets/fut_sb_es_us500_m5_retest.set) (`SB` `630200`) | `US500m` `M5` | **Model=4** | `83` (`3.46/m`) | `61.45%` | **`1.59`** | `4.02%` Eq (`3.12%` Bal) | `+$1,524.15` | `49` (`4.08/m`) | `71.43%` | **`2.14`** | `3.30%` Eq (`2.18%` Bal) | `+$1,119.46` |
+| [`fut_sb_nq_ustec_m5_retest.set`](../ict_futures/presets/fut_sb_nq_ustec_m5_retest.set) (`SB` `630200`) | `USTECm` `M5` | **Model=4** *(IS / Dec)* | `62` (`2.58/m`) | `64.52%` | **`1.52`** | `5.81%` Eq (`5.74%` Bal) | `+$875.42` | `2` *(`12.11–12.20`, HQ `100%`)* | `100.00%` | `—` | `0.86%` Eq | `+$244.74` |
+| [`fut_sb_nq_ustec_m5_retest.set`](../ict_futures/presets/fut_sb_nq_ustec_m5_retest.set) (`SB` `630200`) | `USTECm` `M5` | **Model=1** | `62` (`2.58/m`) | `64.52%` | **`1.58`** | `5.80%` Eq (`5.73%` Bal) | `+$980.46` | `30` (`2.50/m`) | `66.67%` | **`1.73`** | `3.95%` Eq (`2.52%` Bal) | `+$558.20` |
+| [`fut_ict2022_nq_ustec_m5_retest.set`](../ict_futures/presets/fut_ict2022_nq_ustec_m5_retest.set) (`2022` `640200`) | `USTECm` `M5` | **Model=4** *(IS / Dec)* | `65` (`2.71/m`) | `63.08%` | `1.44` | `6.48%` Eq (`6.41%` Bal) | `+$819.72` | `2` *(`12.11–12.20`, HQ `100%`)* | `100.00%` | `—` | `0.86%` Eq | `+$237.88` |
+| [`fut_ict2022_nq_ustec_m5_retest.set`](../ict_futures/presets/fut_ict2022_nq_ustec_m5_retest.set) (`2022` `640200`) | `USTECm` `M5` | **Model=1** | `65` (`2.71/m`) | `63.08%` | **`1.52`** | `6.46%` Eq (`6.39%` Bal) | `+$967.93` | `32` (`2.67/m`) | `65.62%` | **`1.59`** | `2.75%` Eq (`2.17%` Bal) | `+$488.65` |
 
 > **Broker Tick-History Note (`USTECm`):** On `Exness-MT5Trial9`, `USTECm` real tick data begins `2026.12.11 00:00:00` (confirmed via an independent `MA_20_50_200_EA` control run). Consequently, `USTECm` `Model=4` ran across full 24m IS (`2023.12.21–2025.12.20`) and the broker's available `2026.12.11–2026.12.20` real-tick window (`100%` history quality), while full 12m OOS (`2025.12.21–2026.12.20`) was confirmed on `Model=1` (`100%` history quality).
 
@@ -426,7 +426,7 @@ All 5 companion EAs share the repository conventions (`InpAllowLiveTrading = fal
 
 ### One-Click / Single-Command Automation Scripts
 Everything below can be executed in **one command** using the repository's automation scripts:
-- **From Windows PC ([`scripts/remote_deploy.ps1`](./scripts/remote_deploy.ps1)):**
+- **From Windows PC ([`scripts/remote_deploy.ps1`](../scripts/remote_deploy.ps1)):**
   - Fresh VPS + auto-attach all 8 validated charts (`0.50%` risk) + enable AutoTrading + auto-generate VNC & Dashboard credentials:
     ```powershell
     .\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -AttachCharts -RiskPercent 0.50
@@ -436,8 +436,8 @@ Everything below can be executed in **one command** using the repository's autom
     .\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz
     ```
 - **Directly on a Linux VPS:**
-  - [`scripts/setup_vps.sh`](./scripts/setup_vps.sh) `--attach-charts [--risk 0.50]` or `--restore <backup.tar.gz>` (add `--secure-cookie` if serving Dashboard behind HTTPS Caddy).
-  - Standalone helpers: [`scripts/attach_charts.sh`](./scripts/attach_charts.sh) `[risk_pct]` and [`scripts/restore_mt5.sh`](./scripts/restore_mt5.sh) `<backup.tar.gz>`.
+  - [`scripts/setup_vps.sh`](../scripts/setup_vps.sh) `--attach-charts [--risk 0.50]` or `--restore <backup.tar.gz>` (add `--secure-cookie` if serving Dashboard behind HTTPS Caddy).
+  - Standalone helpers: [`scripts/attach_charts.sh`](../scripts/attach_charts.sh) `[risk_pct]` and [`scripts/restore_mt5.sh`](../scripts/restore_mt5.sh) `<backup.tar.gz>`.
 
 ### Manual Step-by-Step Reference
 
@@ -476,7 +476,7 @@ Everything below can be executed in **one command** using the repository's autom
 
 #### Option B — Exact Migration / Clone From Existing VPS
 To reproduce the exact live charts, risk overrides, `Config/` login state, `AutoTrading` settings, and `.ex5`/`.set` files on another VPS:
-1. On the source VPS, create a fresh archive via [`scripts/backup_mt5.sh`](./scripts/backup_mt5.sh):
+1. On the source VPS, create a fresh archive via [`scripts/backup_mt5.sh`](../scripts/backup_mt5.sh):
    ```bash
    cd ~/bots/trading-bot && ./scripts/backup_mt5.sh
    # Saves backups/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz

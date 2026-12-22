@@ -1,7 +1,7 @@
 # AGENT_SETUP_SPEC.md — End-to-End Setup & Deployment Specification for AI Agents
 
 > **Audience:** Autonomous AI coding/DevOps agents (Antigravity, Claude Code, Cursor, Codex, etc.) tasked with provisioning, deploying, verifying, or migrating this MetaTrader 5 trading-bot suite on a Linux VPS.
-> **Companion Docs:** Read [`AGENTS.md`](./AGENTS.md) for codebase architecture & EA rules, and [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) for EA/preset semantics.
+> **Companion Docs:** Read [`../AGENTS.md`](../AGENTS.md) for codebase architecture & EA rules, [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) for EA/preset semantics, and [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md) for complete system & migration details.
 
 ---
 

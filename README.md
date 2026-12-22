@@ -3,9 +3,10 @@
 A modular portfolio of **10 production-hardened MQL5 Expert Advisors** (9 trading EAs across **6 complementary market-regime strategies** + `Dashboard_Bridge_EA`) packaged with **30 curated `.set` presets**, a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime, and a **FastAPI + SQLite + WebSocket Web Command Center Dashboard**.
 
 > **Quick References:**
-> - [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md) — Comprehensive **plain-English + technical** manual detailing every trading setup, ICT algorithm, mathematical rule, risk guard, bridge telemetry, and `Model=4` real-tick benchmark results.
-> - [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) — Human go-to handbook for `.set` presets and ICT inputs.
-> - [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) + [`AGENTS.md`](./AGENTS.md) — AI-agent provisioning & engineering specification.
+> - [`docs/README.md`](./docs/README.md) — Documentation hub indexing every manual, strategy guide, and setup spec.
+> - [`docs/SYSTEM_DOCUMENTATION.md`](./docs/SYSTEM_DOCUMENTATION.md) — Comprehensive **plain-English + technical** manual detailing every trading setup, ICT algorithm, mathematical rule, risk guard, bridge telemetry, and `Model=4` real-tick benchmark results.
+> - [`docs/TRADING_GUIDE.md`](./docs/TRADING_GUIDE.md) — Human go-to handbook for `.set` presets and ICT inputs.
+> - [`docs/AGENT_SETUP_SPEC.md`](./docs/AGENT_SETUP_SPEC.md) + [`AGENTS.md`](./AGENTS.md) — AI-agent provisioning & engineering specification.
 
 > **Demo-First Safety Lock:** Every Expert Advisor ships with `InpAllowLiveTrading = false` by default and refuses to initialize on a live/real broker account until you explicitly enable it after Strategy Tester and Demo forward-testing.
 
@@ -15,6 +16,11 @@ A modular portfolio of **10 production-hardened MQL5 Expert Advisors** (9 tradin
 
 ```text
 trading-bot/
+├── docs/
+│   ├── README.md                        # Master documentation index
+│   ├── SYSTEM_DOCUMENTATION.md          # Complete plain-English + technical system manual
+│   ├── TRADING_GUIDE.md                 # Human go-to handbook for .set presets & ICT inputs
+│   └── AGENT_SETUP_SPEC.md              # Step-by-step AI-agent VPS provisioning spec
 ├── docker/
 │   ├── Dockerfile                       # Ubuntu 22.04 + WineHQ Staging 12.0 + noVNC v1.5.0
 │   └── start.sh                         # 1600x900x24 Xvfb, x11vnc, websockify, MT5 /portable watchdog
@@ -123,7 +129,7 @@ docker compose up -d --build
 Use the automated restore flag (`./scripts/setup_vps.sh --restore <backup.tar.gz>`) or run [`remote_deploy.ps1`](./scripts/remote_deploy.ps1) with `-BackupFile` from Windows:
 
 1. On the source VPS, run `./scripts/backup_mt5.sh` (creates `backups/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz`).
-2. Run `.\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz` (or copy the backup to the new VPS and run `./scripts/setup_vps.sh --restore /path/to/backup.tar.gz` / `./scripts/restore_mt5.sh`). See [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for details.
+2. Run `.\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz` (or copy the backup to the new VPS and run `./scripts/setup_vps.sh --restore /path/to/backup.tar.gz` / `./scripts/restore_mt5.sh`). See [`docs/SYSTEM_DOCUMENTATION.md`](./docs/SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for details.
 
 ---
 
