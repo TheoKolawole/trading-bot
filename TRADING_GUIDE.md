@@ -1,6 +1,8 @@
 # Trading Bot Go-To Reference Guide (EAs & `.set` Inputs)
 
-Your personal, plain-English handbook for every **Expert Advisor (EA)** and **`.set` preset** in this repository — prioritizing **ICT Silver Bullet** and **ICT 2022 Mentorship** (Forex + Futures/Indices/Gold), followed by your 5 companion non-ICT EAs.
+Your personal, plain-English handbook for every **Expert Advisor (EA)** and **`.set` preset** in this repository — prioritizing **ICT Silver Bullet** and **ICT 2022 Mentorship** (`v1.22`, Forex + Futures/Indices/Gold), followed by your 5 companion non-ICT EAs.
+
+> For deep technical formulas, exact ICT algorithms, and full `Model=4` Real-Tick IS/OOS performance tables, see [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md).
 
 ---
 
@@ -14,7 +16,7 @@ When you click **Inputs → Right-Click → Load** in MT5 Strategy Tester, you w
 
 ### B. Strategy Tester Checklist
 1. Press **`Ctrl + R`** in MT5 to open Strategy Tester → choose **Single**.
-2. Select the EA (`.ex5`), Symbol (e.g., `EURUSDm`), and Timeframe (`M5` for ICT).
+2. Select the EA (`.ex5`), Symbol (e.g., `EURUSDm`), and Timeframe (`M15` for `ict_forex` validated setups, `M5` for `ict_futures`).
 3. **Modeling:**
    - Use **`1 minute OHLC`** when screening new pairs/presets (fast & saves VPS disk space).
    - Use **`Every tick based on real ticks`** for final verification on your top candidates *(note: on Exness Demo `Exness-MT5Trial9`, real ticks start `2026.01.01`; earlier years use synthetic ticks)*.
@@ -25,7 +27,7 @@ When you click **Inputs → Right-Click → Load** in MT5 Strategy Tester, you w
 ### C. Deploying After Edits on VPS
 ```bash
 cd /opt/trading-bot
-./scripts/deploy_eas.sh                # Compile all 9 EAs & install all 29 presets
+./scripts/deploy_eas.sh                # Compile all 10 EAs & install all 30 presets
 ./scripts/deploy_eas.sh ict_forex      # Forex ICT only
 ./scripts/deploy_eas.sh ict_futures    # Futures ICT only
 ```
@@ -45,7 +47,7 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 
 | Priority | EA File | Folder | Magic | Market & Style | Best TF | Preset Prefix |
 | :---: | :--- | :--- | :---: | :--- | :---: | :--- |
-| **1** | **`ICT_Forex_SilverBullet_EA.mq5`** | `ict_forex/` | `610200` | Forex ICT 1-hour NY Silver Bullet windows | `M5` | `fx_sb_*.set` (4) |
+| **1** | **`ICT_Forex_SilverBullet_EA.mq5`** | `ict_forex/` | `610200` | Forex ICT 1-hour NY Silver Bullet windows | `M15`, `M5` | `fx_sb_*.set` (4) |
 | **1** | **`ICT_Forex_2022_EA.mq5`** | `ict_forex/` | `620200` | Forex ICT 2022 Sweep → MSS → P/D FVG | `M5`, `M15` | `fx_ict2022_*.set` (4) |
 | **1** | **`ICT_Futures_SilverBullet_EA.mq5`** | `ict_futures/` | `630200` | Indices/Gold/Futures ICT Silver Bullet | `M5`, `M15` | `fut_sb_*.set` (3) |
 | **1** | **`ICT_Futures_2022_EA.mq5`** | `ict_futures/` | `640200` | Indices/Gold/Futures ICT 2022 + EOD Flatten | `M5`, `M15` | `fut_ict2022_*.set` (3) |
@@ -79,20 +81,20 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 
 ### Forex Silver Bullet Presets (`ict_forex/presets/fx_sb_*.set`)
 
-| Preset File | Windows | Entry Style | SL / TP | Bias & Extras | When to Use |
+| Preset File | Windows | Entry Style | SL / TP & Management | Bias & Extras | When to Use |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`fx_sb_m5_eurusd_london_nyam_retest.set`** | London + NY AM *(NY PM off)* | **Retest-Close** (`1`) | Sweep SL (`0`), Fixed `2.2R` TP, no BE/Partial | Neutral bias | **Best backtested ICT preset** (`EURUSDm M5`; positive in 2-yr IS + 2026 real ticks, improved further with News Filter) |
+| **`fx_sb_m5_london_nyam.set`** | London + NY AM + NY PM (`45m` Grace) | **Limit Order** (`0`, `25%` FVG) | Sweep Extreme SL (`MinSL 13p / 1.8× ATR`), `2.0R` TP, **Partial `60%@0.80R` + BE `0.90R/+0.10R`** | **`H4 20/50` EMA Bias** | **`Model=4` Real-Tick Verified (`EURUSDm M15`)**: `PF 1.84 IS / 1.71 OOS`, `Pos WR 65.1% / 69.6%`, `DD <= 2.3%` |
+| **`fx_sb_m5_eurusd_london_nyam_retest.set`** | London + NY AM *(NY PM off)* | **Retest-Close** (`1`) | Sweep SL (`0`), Fixed `2.2R` TP, no BE/Partial | Neutral bias | `M5` Retest-Close alternative |
 | **`fx_sb_m5_retest_confirm.set`** | London + NY AM + **NY PM** | **Retest-Close** (`1`) | Sweep SL (`0`), Fixed `2.2R` TP, max `3`/day | Neutral bias | Higher-frequency Retest-Close across all 3 windows |
-| **`fx_sb_m5_london_nyam.set`** | London + NY AM | **Limit Order** (`0`, Near Edge) | FVG Candle-1 SL (`1`), Fixed `2.2R` TP | Slightly stricter FVG (`1.5p`, `0.80 ATR`) | Classic textbook Silver Bullet limit-order execution |
 | **`fx_sb_m5_nyam_strict_liq.set`** | **NY AM only** | **Limit Order** (`0`, 25% into FVG) | FVG Candle-1 SL (`1`), **Opposing Liquidity TP (`2.5R`)** | **`H1` EMA Bias** + Premium/Discount + Partial TP + BE | Ultra-selective single-window NY AM liquidity model |
 
 ### Futures / Index / Gold Silver Bullet Presets (`ict_futures/presets/fut_sb_*.set`)
 
-| Preset File | Target Instrument | Windows | Min SL / Max SL | Min Target / Max Spread | Notes |
+| Preset File | Target Instrument | Windows | Entry / Bias / Structure | SL / TP & Management | Notes |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`fut_sb_nq_ustec_m5_retest.set`** | Nasdaq-100 (`USTECm`, `NQ`, `MNQ`) | NY AM + NY PM | `15` handles / `4.0× ATR` (`MaxSLUnits=0`) | `15` handles / `10` handles | Retest-Close, EOD flatten `16:45 NY`; *`M5` struggled on 2026 CFD real ticks — test `M15` too* |
-| **`fut_sb_es_us500_m5_retest.set`** | S&P 500 (`US500m`, `ES`, `MES`) | NY AM + NY PM | `4` handles / `4.0× ATR` (`MaxSLUnits=0`) | `5` handles / `2.5` handles | Retest-Close, EOD flatten `16:45 NY` |
-| **`fut_sb_gold_xau_m5_retest.set`** | Gold (`XAUUSDm`, `GC`, `MGC`) | **London + NY AM** | `3` handles / `4.5× ATR` (`MaxSLUnits=0`) | `5` handles / `1.5` handles | Tailored to London/NY Gold liquidity hours |
+| **`fut_sb_nq_ustec_m5_retest.set`** | Nasdaq-100 (`USTECm`, `NQ`, `MNQ`) | NY AM (`10–11 NY`) | Limit Edge (`0`), `H1` EMA Bias, `M15` Swings + `EQH/EQL` | `2.0× ATR` SL (`Min 8h / 0.65 ATR`), `1.65R` TP, BE `0.85R/+0.30R` | **`Model=4` IS & `Model=1` OOS Verified**: `WR 64.5% / 66.7%`, `PF 1.52–1.58 / 1.73`, EOD flatten `16:45 NY` |
+| **`fut_sb_es_us500_m5_retest.set`** | S&P 500 (`US500m`, `ES`, `MES`) | NY AM + NY PM | Limit Edge (`0`), `H1` EMA in **NY PM only**, `M15` Swings + `EQH/EQL` + **`OB=true`** | `2.0× ATR` SL (`Min 2h / 0.65 ATR`), `1.75R` TP, BE `0.75R/+0.20R` | **`Model=4` Real-Tick Verified**: `PF 1.59 IS / 2.14 OOS`, `WR 61.5% / 71.4%`, `DD <= 4.0%` |
+| **`fut_sb_gold_xau_m5_retest.set`** | Gold (`XAUUSDm`, `GC`, `MGC`) | **London + NY AM** | Retest-Close (`1`), Neutral bias | `3` handles / `4.5× ATR`, `2.2R` TP | Tailored to London/NY Gold liquidity hours |
 
 ---
 
@@ -110,20 +112,20 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 
 ### Forex ICT 2022 Presets (`ict_forex/presets/fx_ict2022_*.set`)
 
-| Preset File | TF & Killzones | Entry Style | Bias | Target & Management | When to Use |
+| Preset File | TF & Killzones | Entry Style | Bias & Confluence | Target & Management | When to Use |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`fx_ict2022_m5_h1_retest.set`** | `M5` (London + NY AM) | **Retest-Close** (`1`) | **`H1` EMA** (`1`) | Opposing Liquidity (`2.5R`), Partial TP + BE at `1.5R` | **Best tested ICT 2022 preset** (`GBPUSDm M5`, positive in IS + 2026 real ticks) |
-| **`fx_ict2022_m5_h1_default.set`** | `M5` (London + NY AM) | **Limit Order** (`0`, 25% FVG) | **`H1` EMA** (`1`) | Opposing Liquidity (`2.5R`), Partial TP + BE at `1.5R` | Classic textbook ICT 2022 limit-order entry |
-| **`fx_ict2022_m15_h4_swing.set`** | **`M15`** (London + NY AM + **NY PM**) | **Limit Order** (`0`, 25% FVG) | **`H4` EMA** (`1`) | Opposing Liquidity (`3.0R` / max `4.5R`), **no Partial/BE** | Higher-timeframe swing trades, less spread friction |
+| **`fx_ict2022_m15_h4_swing.set`** | **`M15`** (Lon + NY AM + NY PM) | **Limit Order** (`0`, `25%` FVG) | **`H4 20/50` EMA** (`1`) | `1.85R` TP, **Partial `60%@0.80R` + BE `0.90R/+0.15R`** | **`EURUSDm M15` `Model=4` Real-Tick Champion**: `PF 1.97 IS / 1.58 OOS`, `Pos WR 69.2% / 68.2%`, `DD <= 3.5%` |
+| **`fx_ict2022_m5_h1_default.set`** | **`M15`** (NY AM `07–12` + NY PM) | **Limit Order** (`0`, `25%` FVG) | **`H1 20/50` EMA** + **`OB=true`** | `1.95R` TP, **Partial `65%@0.75R` + BE `0.85R/+0.15R`** | **`GBPUSDm M15` `Model=4` Real-Tick Champion**: `PF 1.92 IS / 1.72 OOS`, `Pos WR 68.2% / 68.2%`, `DD <= 3.0%` |
+| **`fx_ict2022_m5_h1_retest.set`** | `M5` (London + NY AM) | **Retest-Close** (`1`) | **`H1` EMA** (`1`) | Opposing Liquidity (`2.5R`), Partial TP + BE at `1.5R` | `M5` Retest-Close alternative |
 | **`fx_ict2022_m5_neutral_kz.set`** | `M5` (London + NY AM) | **Limit Order** (`0`, `50%` CE) | **Neutral** (`0`) | Fixed `2.5R` TP, **no Partial/BE** | Pure counter-trend sweep reversals in both directions |
 
 ### Futures / Index / Gold ICT 2022 Presets (`ict_futures/presets/fut_ict2022_*.set`)
 
-| Preset File | Target Instrument | Killzones | Entry / Bias | SL Cap (`ATR`) / Target |
+| Preset File | Target Instrument | Killzones | Entry / Bias / Structure | SL Cap (`ATR`) / Target & Management |
 | :--- | :--- | :--- | :--- | :--- |
-| **`fut_ict2022_nq_ustec_m5_retest.set`** | Nasdaq-100 (`USTECm`, `NQ`, `MNQ`) | NY AM (`09:35–12:00`) + NY PM (`13:30–15:45`) | Retest-Close + `H1` EMA | Min `15`h / `4.5× ATR`, Opposing Liq (`2.5R`) + Partial/BE |
-| **`fut_ict2022_es_us500_m5_retest.set`** | S&P 500 (`US500m`, `ES`, `MES`) | NY AM (`09:35–12:00`) + NY PM (`13:30–15:45`) | Retest-Close + `H1` EMA | Min `4`h / `4.5× ATR`, Opposing Liq (`2.5R`) + Partial/BE |
-| **`fut_ict2022_gold_xau_m5_retest.set`** | Gold (`XAUUSDm`, `GC`, `MGC`) | **London (`02:00–05:00`) + NY AM (`08:00–11:30`)** | Retest-Close + `H1` EMA | Min `3`h / `4.5× ATR`, Opposing Liq (`2.5R`) + Partial/BE |
+| **`fut_ict2022_es_us500_m5_retest.set`** | S&P 500 (`US500m`, `ES`, `MES`) | Lon (`04–05`), NYAM (`10–11`), NYPM (`14–15`) | Limit Edge (`0`), `H1` EMA in **NY PM only**, `M15` Swings + `EQH/EQL` + **`OB=true`** | `2.0× ATR` SL (`Min 2h / 0.65 ATR`), `1.75R` TP + BE `0.75R/+0.20R` (**`Model=4` Real-Tick Verified**: `PF 1.74 / 1.53`, `WR 63.3% / 67.8%`) |
+| **`fut_ict2022_nq_ustec_m5_retest.set`** | Nasdaq-100 (`USTECm`, `NQ`, `MNQ`) | NY AM (`10:00–11:00 NY`) | Limit Edge (`0`), `H1` EMA, `M15` Swings + `EQH/EQL` | `2.0× ATR` SL (`Min 8h / 0.65 ATR`), `1.90R` TP + BE `0.85R/+0.35R` + ATR Trail (**`Model=1` Verified**: `PF 1.52 / 1.59`, `WR 63.1% / 65.6%`) |
+| **`fut_ict2022_gold_xau_m5_retest.set`** | Gold (`XAUUSDm`, `GC`, `MGC`) | **London (`02:00–05:00`) + NY AM (`08:00–11:30`)** | Retest-Close (`1`) + `H1` EMA | Min `3`h / `4.5× ATR`, Opposing Liq (`2.5R`) + Partial/BE |
 
 ---
 
@@ -176,6 +178,7 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | `InpMinDispBodyATR` | Minimum middle-candle body size as a multiple of `ATR(14)` (`0.75–0.90`). | Lower (`0.60`) = more trades; higher = only explosive moves. |
 | `InpMinDispBodyRatio` | Minimum body-to-total-range ratio (`0.45–0.50`, filters dojis/wicks). | Higher = cleaner full-body displacement candles. |
 | `InpMinFVGATR` / `InpMinFVGPips` *(or `Units`)* | Minimum Fair Value Gap size (both ATR multiple AND absolute floor). | Lower = accepts smaller FVGs (more trades). |
+| `InpRequireOBConfluence` | Require the FVG origin candle (`c+2` or overlapping `c+3`) to be an opposing-close **Order Block**. | `true` lifts selectivity & win rate (`GBPUSDm`, `US500m`). |
 | `InpRequirePremiumDisc` | Require entry in **Discount (`<=50%`)** for Buys and **Premium (`>=50%`)** for Sells. | Core ICT 2022 rule (`true`); off in Silver Bullet. |
 | `InpRequireOTE` *(ICT 2022)* | Require strict **Optimal Trade Entry (`0.618–0.786` Fib)** retracement. | `true` = very few, ultra-deep entries. |
 
@@ -188,6 +191,8 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | `InpBiasHTF` | Higher timeframe for EMA bias (`16385` = `H1`, `16388` = `H4`). |
 | `InpBiasFastEMA` / `InpBiasSlowEMA` | Fast/Slow EMAs on `InpBiasHTF` (default `20` / `50`). |
 | `InpBiasRequireTrend200` *(ICT 2022)* | If `true`, also requires price aligned with HTF `200 EMA`. |
+| `InpBiasRequirePriceAlign` *(Forex)* | If `true`, requires `htfClose[1]` beyond Slow EMA and Fast EMA slope (`f[1]` vs `f[2]`) aligned with direction. |
+| `InpEnforceBiasInNYPMOnly` *(Futures)* | If `true`, allows both directions during London/NY AM and enforces HTF directional bias strictly during NY PM (`kzId == 3` / `winId == 3`). |
 
 ### Group E — Entry Style, Stop Loss & Take Profit
 
@@ -200,7 +205,7 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | `InpInvalidatePreFillRR` | Cancels an unfilled setup if price already ran `1.5R` toward target before retracing (`0` = off). Prevents chasing stale FVGs. |
 | `InpSLMode` | `0` = **Sweep Extreme** *(widest, safest — used in all Retest presets)*, `1` = **FVG Candle 1 Extreme** (tighter), `2` = **ATR Multiple**. |
 | `InpSLBufferATR` / `InpSLATRMultiple` | Extra stop buffer beyond structure (`0.20 × ATR`), or pure ATR multiplier if `InpSLMode = 2`. |
-| `InpMinSLPips` / `InpMaxSLPips` / `InpMaxSLATR` *(Forex)* | Skips micro-noise stops (`< 70%` of MinSL) and oversized stops (`> MaxSLPips` or `> 4.5× ATR`). |
+| `InpMinSLPips` / `InpMinSLATR` / `InpMaxSLPips` / `InpMaxSLATR` *(Forex)* | Skips micro-noise stops (`< 70%` of `max(MinSLPips, ATR*MinSLATR)`) and oversized stops (`> MaxSLPips` or `> MaxSLATR × ATR`). |
 | `InpMinSLUnits` / `InpMinSLATR` / `InpMaxSLUnits` / `InpMaxSLATR` *(Futures)* | `InpMinSLATR` (`0.75–0.80× ATR`) filters tight index micro-chop; `InpMaxSLATR` (`4.0–4.5× ATR`) scales ceiling dynamically. |
 | `InpTPMode` | `0` = **Fixed R:R** (`InpDefaultRR`), `1` = **Unswept Opposing Liquidity Pool** (targets nearest unswept PDH/PDL/EQH/EQL/Session/Swing within `[MinLiquidityRR, MaxLiquidityRR]`). |
 | `InpRequireOpposingDOL` / `InpMinMajorBarrierRR` | Optional pre-entry unswept `DOL` requirement + **Major Barrier Veto** (`1.10R` skips entries blocked directly ahead by unswept `PDH/PDL/ONH/EQH`). |

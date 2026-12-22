@@ -1,8 +1,11 @@
 # Multi-Strategy Forex Trading Bot Suite (MT5 + Dockerized Wine on Linux VPS)
 
-A modular portfolio of **9 production-hardened MQL5 Expert Advisors** across **6 complementary market-regime strategies** (Moving Average Trend, Multi-Timeframe Pullback/Crossover, Session Range Breakout, Donchian/Turtle Breakout, Regime-Filtered Mean Reversion, Forex ICT Silver Bullet/2022, and Futures/Indices ICT Silver Bullet/2022), packaged with a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime tuned for multi-core Linux VPS deployment.
+A modular portfolio of **10 production-hardened MQL5 Expert Advisors** (9 trading EAs across **6 complementary market-regime strategies** + `Dashboard_Bridge_EA`) packaged with **30 curated `.set` presets**, a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime, and a **FastAPI + SQLite + WebSocket Web Command Center Dashboard**.
 
-> **Quick References:** See [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) for a human go-to guide to all 9 EAs, 29 `.set` presets, and ICT inputs. If an AI agent is provisioning this stack on a fresh VPS, point it to [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) + [`AGENTS.md`](./AGENTS.md).
+> **Quick References:**
+> - [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md) — Comprehensive **plain-English + technical** manual detailing every trading setup, ICT algorithm, mathematical rule, risk guard, bridge telemetry, and `Model=4` real-tick benchmark results.
+> - [`TRADING_GUIDE.md`](./TRADING_GUIDE.md) — Human go-to handbook for `.set` presets and ICT inputs.
+> - [`AGENT_SETUP_SPEC.md`](./AGENT_SETUP_SPEC.md) + [`AGENTS.md`](./AGENTS.md) — AI-agent provisioning & engineering specification.
 
 > **Demo-First Safety Lock:** Every Expert Advisor ships with `InpAllowLiveTrading = false` by default and refuses to initialize on a live/real broker account until you explicitly enable it after Strategy Tester and Demo forward-testing.
 
@@ -17,7 +20,7 @@ trading-bot/
 │   └── start.sh                         # 1600x900x24 Xvfb, x11vnc, websockify, MT5 /portable watchdog
 ├── scripts/
 │   ├── setup_vps.sh                     # One-command fresh VPS bootstrap (auto-tunes CPU/RAM + compiles all EAs)
-│   ├── deploy_eas.sh                    # Compiles all 9 EAs (or 1 target strategy) & installs all 29 presets
+│   ├── deploy_eas.sh                    # Compiles all 10 EAs (or 1 target strategy) & installs all 30 presets
 │   └── backup_mt5.sh                    # Archives MT5 config, profiles, presets, and logs
 ├── bridge/                              # MT5 <-> Web Dashboard Bridge (`Dashboard_Bridge_EA`, Magic 900001) & `BotBridge.mqh`
 ├── dashboard/                           # FastAPI + SQLite + WebSocket Web Command Center (Performance, EA Pause/Start, Trade Desk & Logs)
@@ -52,7 +55,7 @@ trading-bot/
 
 ## Strategy Portfolio Matrix (Zero Magic-Number Overlap)
 
-All 9 EAs use distinct `MagicNumber` identifiers so they can run **simultaneously on the same MT5 account** to diversify across trending, breakout, ranging, Forex ICT, and Futures/Indices ICT regimes:
+All 10 EAs (`9` trading EAs + `Dashboard_Bridge_EA`) use distinct `MagicNumber` identifiers so they can run **simultaneously on the same MT5 account** to diversify across trending, breakout, ranging, Forex ICT, and Futures/Indices ICT regimes:
 
 | Strategy Folder | Expert Advisor | Magic Number | Market Regime | Recommended Timeframes | Presets Included |
 | :--- | :--- | :---: | :--- | :---: | :--- |
@@ -89,7 +92,7 @@ chmod +x scripts/*.sh docker/start.sh
 1. Installs Docker Engine + Compose if missing.
 2. Generates `.env` (`chmod 600`) with a random 16-character `VNC_PASSWORD` and auto-tunes `CPU_LIMIT`, `MEM_LIMIT`, and `SHM_SIZE` to your VPS hardware (leaving ~15% CPU and ~1 GB RAM headroom for the host OS).
 3. Builds and starts `forex-mt5-suite` on an isolated bridge network (`172.29.0.0/24`) with `1600x900x24` TrueColor resolution.
-4. Waits for first-boot MT5 portable setup and compiles **all 9 Expert Advisors** + installs **all 29 `.set` presets** into both `MQL5/Presets/` and `MQL5/Profiles/Tester/`.
+4. Waits for first-boot MT5 portable setup and compiles **all 10 Expert Advisors** + installs **all 30 `.set` presets** into both `MQL5/Presets/` and `MQL5/Profiles/Tester/`.
 
 ### Option B — Manual Control
 
