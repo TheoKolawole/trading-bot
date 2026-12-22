@@ -3,6 +3,7 @@
 A modular portfolio of **10 production-hardened MQL5 Expert Advisors** (9 trading EAs across **6 complementary market-regime strategies** + `Dashboard_Bridge_EA`) packaged with **30 curated `.set` presets**, a unified **Dockerized Ubuntu + WineHQ Staging + MetaTrader 5 + noVNC v1.5.0** runtime, and a **FastAPI + SQLite + WebSocket Web Command Center Dashboard**.
 
 > **Quick References:**
+>
 > - [`docs/README.md`](./docs/README.md) — Documentation hub indexing every manual, strategy guide, and setup spec.
 > - [`docs/SYSTEM_DOCUMENTATION.md`](./docs/SYSTEM_DOCUMENTATION.md) — Comprehensive **plain-English + technical** manual detailing every trading setup, ICT algorithm, mathematical rule, risk guard, bridge telemetry, and `Model=4` real-tick benchmark results.
 > - [`docs/TRADING_GUIDE.md`](./docs/TRADING_GUIDE.md) — Human go-to handbook for `.set` presets and ICT inputs.
@@ -66,31 +67,33 @@ trading-bot/
 
 All 10 EAs (`9` trading EAs + `Dashboard_Bridge_EA`) use distinct `MagicNumber` identifiers so they can run **simultaneously on the same MT5 account** to diversify across trending, breakout, ranging, Forex ICT, and Futures/Indices ICT regimes:
 
-| Strategy Folder | Expert Advisor | Magic Number | Market Regime | Recommended Timeframes | Presets Included |
-| :--- | :--- | :---: | :--- | :---: | :--- |
-| [`ma_20_50_200/`](./ma_20_50_200/README.md) | `MA_20_50_200_EA.mq5` | `2050200` | Swing Trend Crossover / Pullback | `H1`, `H4` | `eurusd_h1_default.set`, `h4_option1_crossover.set`, `h4_option2_pullback_adx.set` |
-| [`ma_20_50_200/`](./ma_20_50_200/README.md) | `MTF_TrendPullback_EA.mq5` | `515200` | Intraday Multi-TF (`H1` Trend → `M5`/`M15`) | `M15`, `M5` | `mtf_m15_h1_3pair.set`, `mtf_m15_h1_cross.set`, `mtf_m5_h1_single.set` |
-| [`session_range_breakout/`](./session_range_breakout/README.md) | `SessionRangeBreakout_EA.mq5` | `710100` | Time-Based Session Liquidity Expansion | `M15` | `london_m15_closed_breakout.set`, `london_m15_oco_stop_orders.set`, `ny_overlap_m15_breakout.set` |
-| [`donchian_turtle_breakout/`](./donchian_turtle_breakout/README.md) | `DonchianTurtle_EA.mq5` | `720200` | Structural Channel Breakout & Pyramiding | `H1`, `H4` | `turtle_sys1_h1_single_unit.set`, `turtle_sys1_h4_pyramiding.set`, `turtle_sys2_h4_macro_trend.set` |
-| [`bollinger_rsi_mean_reversion/`](./bollinger_rsi_mean_reversion/README.md) | `BollingerRSI_MeanRev_EA.mq5` | `730300` | Low-ADX Range / Consolidation Reversion | `M15`, `H1` | `meanrev_m15_reentry_midband.set`, `meanrev_h1_swing_range.set`, `meanrev_m15_asian_quiet.set` |
-| [`ict_forex/`](./ict_forex/README.md) | `ICT_Forex_SilverBullet_EA.mq5` | `610200` | Forex ICT Silver Bullet (1h NY Windows) | `M5`, `M15` | `fx_sb_m5_london_nyam.set`, `fx_sb_m5_nyam_strict_liq.set`, `fx_sb_m5_retest_confirm.set`, `fx_sb_m5_eurusd_london_nyam_retest.set` |
-| [`ict_forex/`](./ict_forex/README.md) | `ICT_Forex_2022_EA.mq5` | `620200` | Forex ICT 2022 Sweep → MSS → P/D FVG | `M5`, `M15` | `fx_ict2022_m5_h1_default.set`, `fx_ict2022_m5_h1_retest.set`, `fx_ict2022_m15_h4_swing.set`, `fx_ict2022_m5_neutral_kz.set` |
-| [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_SilverBullet_EA.mq5` | `630200` | Futures/Indices ICT Silver Bullet (NQ/ES/Gold) | `M5`, `M15` | `fut_sb_nq_ustec_m5_retest.set`, `fut_sb_es_us500_m5_retest.set`, `fut_sb_gold_xau_m5_retest.set` |
-| [`ict_futures/`](./ict_futures/README.md) | `ICT_Futures_2022_EA.mq5` | `640200` | Futures/Indices ICT 2022 (ONH/ONL + 09:30 OR) | `M5`, `M15` | `fut_ict2022_nq_ustec_m5_retest.set`, `fut_ict2022_es_us500_m5_retest.set`, `fut_ict2022_gold_xau_m5_retest.set` |
-| [`bridge/`](./bridge/README.md) | `Dashboard_Bridge_EA.mq5` | `900001` | Live MT5 ↔ Web Dashboard Bridge & Manual Desk | Any chart | `bridge_default.set` |
+| Strategy Folder                                                             | Expert Advisor                    | Magic Number | Market Regime                                  | Recommended Timeframes | Presets Included                                                                                                                    |
+| :-------------------------------------------------------------------------- | :-------------------------------- | :----------: | :--------------------------------------------- | :--------------------: | :---------------------------------------------------------------------------------------------------------------------------------- |
+| [`ma_20_50_200/`](./ma_20_50_200/README.md)                                 | `MA_20_50_200_EA.mq5`             |  `2050200`   | Swing Trend Crossover / Pullback               |       `H1`, `H4`       | `eurusd_h1_default.set`, `h4_option1_crossover.set`, `h4_option2_pullback_adx.set`                                                  |
+| [`ma_20_50_200/`](./ma_20_50_200/README.md)                                 | `MTF_TrendPullback_EA.mq5`        |   `515200`   | Intraday Multi-TF (`H1` Trend → `M5`/`M15`)    |      `M15`, `M5`       | `mtf_m15_h1_3pair.set`, `mtf_m15_h1_cross.set`, `mtf_m5_h1_single.set`                                                              |
+| [`session_range_breakout/`](./session_range_breakout/README.md)             | `SessionRangeBreakout_EA.mq5`     |   `710100`   | Time-Based Session Liquidity Expansion         |         `M15`          | `london_m15_closed_breakout.set`, `london_m15_oco_stop_orders.set`, `ny_overlap_m15_breakout.set`                                   |
+| [`donchian_turtle_breakout/`](./donchian_turtle_breakout/README.md)         | `DonchianTurtle_EA.mq5`           |   `720200`   | Structural Channel Breakout & Pyramiding       |       `H1`, `H4`       | `turtle_sys1_h1_single_unit.set`, `turtle_sys1_h4_pyramiding.set`, `turtle_sys2_h4_macro_trend.set`                                 |
+| [`bollinger_rsi_mean_reversion/`](./bollinger_rsi_mean_reversion/README.md) | `BollingerRSI_MeanRev_EA.mq5`     |   `730300`   | Low-ADX Range / Consolidation Reversion        |      `M15`, `H1`       | `meanrev_m15_reentry_midband.set`, `meanrev_h1_swing_range.set`, `meanrev_m15_asian_quiet.set`                                      |
+| [`ict_forex/`](./ict_forex/README.md)                                       | `ICT_Forex_SilverBullet_EA.mq5`   |   `610200`   | Forex ICT Silver Bullet (1h NY Windows)        |      `M5`, `M15`       | `fx_sb_m5_london_nyam.set`, `fx_sb_m5_nyam_strict_liq.set`, `fx_sb_m5_retest_confirm.set`, `fx_sb_m5_eurusd_london_nyam_retest.set` |
+| [`ict_forex/`](./ict_forex/README.md)                                       | `ICT_Forex_2022_EA.mq5`           |   `620200`   | Forex ICT 2022 Sweep → MSS → P/D FVG           |      `M5`, `M15`       | `fx_ict2022_m5_h1_default.set`, `fx_ict2022_m5_h1_retest.set`, `fx_ict2022_m15_h4_swing.set`, `fx_ict2022_m5_neutral_kz.set`        |
+| [`ict_futures/`](./ict_futures/README.md)                                   | `ICT_Futures_SilverBullet_EA.mq5` |   `630200`   | Futures/Indices ICT Silver Bullet (NQ/ES/Gold) |      `M5`, `M15`       | `fut_sb_nq_ustec_m5_retest.set`, `fut_sb_es_us500_m5_retest.set`, `fut_sb_gold_xau_m5_retest.set`                                   |
+| [`ict_futures/`](./ict_futures/README.md)                                   | `ICT_Futures_2022_EA.mq5`         |   `640200`   | Futures/Indices ICT 2022 (ONH/ONL + 09:30 OR)  |      `M5`, `M15`       | `fut_ict2022_nq_ustec_m5_retest.set`, `fut_ict2022_es_us500_m5_retest.set`, `fut_ict2022_gold_xau_m5_retest.set`                    |
+| [`bridge/`](./bridge/README.md)                                             | `Dashboard_Bridge_EA.mq5`         |   `900001`   | Live MT5 ↔ Web Dashboard Bridge & Manual Desk  |       Any chart        | `bridge_default.set`                                                                                                                |
 
 ---
 
 ## Deploying on Your Larger RAM & CPU Linux VPS
 
 ### Recommended VPS Specs
-- **Architecture:** `x86_64` (`amd64`) Ubuntu 22.04 or 24.04 LTS *(Wine requires x86_64, not ARM)*
+
+- **Architecture:** `x86_64` (`amd64`) Ubuntu 22.04 or 24.04 LTS _(Wine requires x86_64, not ARM)_
 - **CPU & RAM:** **4+ vCPU / 8 GB RAM** (ideal for multi-core parallel Strategy Tester optimization + running multiple charts smoothly; **2 vCPU / 4 GB RAM** minimum)
 - **Disk:** **40+ GB NVMe/SSD** (gives plenty of room for multi-year Exness/broker real-tick history caches)
 
 ### Option A — One-Command Automated Setup (`setup_vps.sh` or `remote_deploy.ps1`)
 
 **From your Windows PC (one command over SSH):**
+
 ```powershell
 # Fresh VPS install + automatically attach all 8 validated ICT + Bridge charts (0.50% risk):
 .\scripts\remote_deploy.ps1 -TargetHost YOUR_VPS_IP -User ubuntu -AttachCharts
@@ -100,6 +103,7 @@ All 10 EAs (`9` trading EAs + `Dashboard_Bridge_EA`) use distinct `MagicNumber` 
 ```
 
 **Or directly on the VPS:**
+
 ```bash
 git clone <YOUR_REPO_URL> /opt/trading-bot
 cd /opt/trading-bot
@@ -108,6 +112,7 @@ chmod +x scripts/*.sh docker/start.sh
 ```
 
 `setup_vps.sh` automatically:
+
 1. Installs Docker Engine + Compose if missing.
 2. Generates `.env` (`chmod 600`) with random `VNC_PASSWORD`, `DASHBOARD_PASSWORD`, and `DASHBOARD_SESSION_SECRET`, sets `DASHBOARD_SECURE_COOKIE=false` (overridable via `--secure-cookie`), and auto-tunes `CPU_LIMIT`, `MEM_LIMIT`, and `SHM_SIZE` to your VPS hardware.
 3. Builds and starts both `forex-mt5-suite` and `trading-bot-dashboard` on an isolated bridge network (`172.29.0.0/24`).
@@ -131,6 +136,16 @@ Use the automated restore flag (`./scripts/setup_vps.sh --restore <backup.tar.gz
 1. On the source VPS, run `./scripts/backup_mt5.sh` (creates `backups/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz`).
 2. Run `.\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz` (or copy the backup to the new VPS and run `./scripts/setup_vps.sh --restore /path/to/backup.tar.gz` / `./scripts/restore_mt5.sh`). See [`docs/SYSTEM_DOCUMENTATION.md`](./docs/SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for details.
 
+### Option C — Migrating or Cloning to Another VPS
+
+To clone your already-configured MT5 charts, `AutoTrading` state, broker `Config/`, `.ex5` binaries, and `.set` presets onto a new `x86_64` VPS:
+Use the automated restore flag (`./scripts/setup_vps.sh --restore <backup.tar.gz>`) or run [`remote_deploy.ps1`](./scripts/remote_deploy.ps1) with `-BackupFile` from Windows:
+
+1. On the source VPS, run `./scripts/backup_mt5.sh` (creates `backups/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz`).
+2. Copy the repo (`.env.example` → `.env` configured with `chmod 600`) and backup file to the new VPS, then run `./scripts/setup_vps.sh`.
+3. Stop `forex-mt5-suite`, extract the backup into `/config/.wine/drive_c/Program Files/MetaTrader 5` inside the `forex_mt5_suite_data` volume, and restart `forex-mt5-suite`. See [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for exact commands.
+4. Run `.\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz` (or copy the backup to the new VPS and run `./scripts/setup_vps.sh --restore /path/to/backup.tar.gz` / `./scripts/restore_mt5.sh`). See [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for details.
+
 ---
 
 ## Connecting via SSH-Tunneled noVNC & Dashboard
@@ -141,13 +156,13 @@ Ports `6080` (noVNC), `5900` (VNC), and `8085` (Command Center Dashboard) bind s
    ```bash
    grep -E '^(VNC_PASSWORD|DASHBOARD_USERNAME|DASHBOARD_PASSWORD)=' /opt/trading-bot/.env
    ```
-2. Open an SSH tunnel from your local PC *(requires `AllowTcpForwarding local` / `PermitOpen 127.0.0.1:6080 127.0.0.1:8085` in `sshd`)*:
+2. Open an SSH tunnel from your local PC _(requires `AllowTcpForwarding local` / `PermitOpen 127.0.0.1:6080 127.0.0.1:8085` in `sshd`)_:
    ```bash
    ssh -L 6080:127.0.0.1:6080 -L 8085:127.0.0.1:8085 user@YOUR_VPS_IP
    ```
 3. Open in your browser:
    - **MT5 GUI (noVNC):** `http://127.0.0.1:6080/vnc.html?host=127.0.0.1&port=6080&path=websockify&encrypt=0&resize=scale&autoconnect=1`
-   - **Admin Dashboard:** `http://127.0.0.1:8085` *(set `DASHBOARD_SECURE_COOKIE=false` in `.env` when using HTTP over SSH tunnel)*
+   - **Admin Dashboard:** `http://127.0.0.1:8085` _(set `DASHBOARD_SECURE_COOKIE=false` in `.env` when using HTTP over SSH tunnel)_
 
 ---
 
