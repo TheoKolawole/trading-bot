@@ -31,6 +31,7 @@ This document provides **both a plain-English (natural) guide and a complete tec
   - [17. Companion Non-ICT Strategies](#17-companion-non-ict-strategies)
   - [18. MT5 ↔ Web Dashboard Bridge (`BotBridge` & `Dashboard_Bridge_EA`)](#18-mt5--web-dashboard-bridge-botbridge--dashboard_bridge_ea)
   - [19. Dockerized VPS Runtime, Deployment & Backup Operations](#19-dockerized-vps-runtime-deployment--backup-operations)
+  - [20. Setting Up Elsewhere or Migrating to a New VPS](#20-setting-up-elsewhere-or-migrating-to-a-new-vps)
 
 ---
 
@@ -413,3 +414,68 @@ All 5 companion EAs share the repository conventions (`InpAllowLiveTrading = fal
   ./scripts/backup_mt5.sh                 # Archive Config, Profiles, Experts, Presets, Logs & Bridge state
   ```
 - **SSH Tunneling Note:** Both `6080` and `8085` bind strictly to `127.0.0.1` on the VPS. If `sshd_config.d/` has `AllowTcpForwarding no`, enable `AllowTcpForwarding local` and `PermitOpen 127.0.0.1:6080 127.0.0.1:8085` for your SSH user as admin before opening `ssh -L 6080:127.0.0.1:6080 -L 8085:127.0.0.1:8085 <user>@173.214.164.252`.
+
+---
+
+## 20. Setting Up Elsewhere or Migrating to a New VPS
+
+### Prerequisites
+- **`x86_64` (`amd64`) Linux VPS** (Ubuntu 22.04 or 24.04 LTS recommended; Wine + MT5 x64 will not run natively on ARM64).
+- **Recommended Resources:** `4+ vCPU / 8 GB RAM` (minimum `2 vCPU / 4 GB RAM`) and `25–40+ GB` SSD/NVMe disk.
+- **SSH Port Forwarding:** For browser access to noVNC (`6080`) and the Dashboard (`8085`), ensure `/etc/ssh/sshd_config*` permits `AllowTcpForwarding local` and `PermitOpen 127.0.0.1:6080 127.0.0.1:8085` for your tunnel user.
+
+### Option A — Fresh Install on a Brand-New VPS
+1. **Transfer the repository** (from Windows PowerShell, always write a temp tarball instead of piping `tar -czf - | ssh`):
+   ```powershell
+   tar --exclude='.git' --exclude='.env' --exclude='backups' -czf "$env:TEMP\trading-bot.tar.gz" -C "c:\Users\theok\Documents\Projects\trading-bot" .
+   scp "$env:TEMP\trading-bot.tar.gz" user@NEW_VPS_IP:/tmp/trading-bot.tar.gz
+   Remove-Item "$env:TEMP\trading-bot.tar.gz" -Force
+   ```
+   Extract on the VPS and ensure Unix `LF` permissions:
+   ```bash
+   mkdir -p ~/bots/trading-bot
+   tar -xzf /tmp/trading-bot.tar.gz -C ~/bots/trading-bot
+   rm -f /tmp/trading-bot.tar.gz
+   cd ~/bots/trading-bot
+   sed -i 's/\r$//' docker/start.sh scripts/*.sh
+   chmod +x docker/start.sh scripts/*.sh
+   ```
+2. **Configure `.env` before running `setup_vps.sh`** (so Dashboard login and cookie settings are ready):
+   ```bash
+   cp .env.example .env
+   # Set strong VNC_PASSWORD, DASHBOARD_USERNAME, DASHBOARD_PASSWORD,
+   # DASHBOARD_SESSION_SECRET (64 hex chars), and DASHBOARD_SECURE_COOKIE=false (for SSH-tunnel HTTP)
+   chmod 600 .env
+   ```
+3. **Bootstrap Docker, MT5, Dashboard & compile all 10 EAs:**
+   ```bash
+   ./scripts/setup_vps.sh
+   ```
+4. **Connect & finalize MT5:**
+   - Open an SSH tunnel: `ssh -L 6080:127.0.0.1:6080 -L 8085:127.0.0.1:8085 user@NEW_VPS_IP`.
+   - Open noVNC (`http://127.0.0.1:6080/vnc.html?host=127.0.0.1&port=6080&path=websockify&encrypt=0&resize=scale&autoconnect=1`), log into your broker account (**File → Login to Trade Account**), and enable **Algo Trading**.
+   - Attach the validated charts + `Dashboard_Bridge_EA` (attaching any ICT EA once live also auto-exports `Common\Files\mt5_high_impact_news.csv`).
+   - If using a non-Exness broker, update `InpBrokerBaseGMTOffset` and `InpBrokerDSTMode` (e.g., `2` and `1` for FTMO/IC Markets EET US-DST servers).
+
+### Option B — Exact Migration / Clone From Existing VPS
+To reproduce the exact live charts, risk overrides, `Config/` login state, `AutoTrading` settings, and `.ex5`/`.set` files on another VPS:
+1. On the source VPS, create a fresh archive via [`scripts/backup_mt5.sh`](./scripts/backup_mt5.sh):
+   ```bash
+   cd ~/bots/trading-bot && ./scripts/backup_mt5.sh
+   # Saves backups/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz
+   ```
+2. Complete **Option A steps 1–3** on the target VPS (including copying `backups/mt5_suite_backup_*.tar.gz`) so Docker creates and initializes `forex_mt5_suite_data`.
+3. Stop `forex-mt5-suite`, restore the archive into the MT5 portable directory and `Common/Files` inside the volume, and restart:
+   ```bash
+   docker stop forex-mt5-suite
+   docker run --rm -v forex_mt5_suite_data:/config -v "$(pwd)/backups:/bak:ro" ubuntu:22.04 bash -c '
+     MT5="/config/.wine/drive_c/Program Files/MetaTrader 5"
+     COMMON="/config/.wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files"
+     mkdir -p "$COMMON"
+     tar -xzf /bak/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz -C "$MT5" --exclude=trading_bridge --exclude=mt5_high_impact_news.csv
+     tar -xzf /bak/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz -C "$COMMON" trading_bridge mt5_high_impact_news.csv 2>/dev/null || true
+     chown -R 1000:1000 /config/.wine
+   '
+   docker start forex-mt5-suite
+   ```
+4. Re-run `./scripts/deploy_eas.sh` if source updates are needed, open your SSH tunnel (`6080` + `8085`), and confirm `http://127.0.0.1:8085` reports `BRIDGE: LIVE` and all 7 ICT heartbeats.

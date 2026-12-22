@@ -45,6 +45,7 @@ docker exec "${CONTAINER_NAME}" bash -euo pipefail -c '
         profiles
         MQL5/Experts
         MQL5/Presets
+        MQL5/Profiles/Charts
         MQL5/Profiles/Tester
         MQL5/Logs
         MQL5/logs
@@ -52,6 +53,9 @@ docker exec "${CONTAINER_NAME}" bash -euo pipefail -c '
     )
     if [ -d "${BRIDGE_PARENT}/trading_bridge" ]; then
         TAR_ARGS+=(-C "${BRIDGE_PARENT}" trading_bridge)
+    fi
+    if [ -f "${BRIDGE_PARENT}/mt5_high_impact_news.csv" ]; then
+        TAR_ARGS+=(-C "${BRIDGE_PARENT}" mt5_high_impact_news.csv)
     fi
     tar "${TAR_ARGS[@]}" 2>/dev/null || true
 ' > "${OUT_FILE}"

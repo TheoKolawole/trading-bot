@@ -98,30 +98,37 @@ chmod +x scripts/*.sh docker/start.sh
 
 ```bash
 cp .env.example .env
-nano .env                      # Set VNC_PASSWORD and desired CPU_LIMIT / MEM_LIMIT
+nano .env                      # Set VNC_PASSWORD, DASHBOARD_* auth, and CPU_LIMIT / MEM_LIMIT
 chmod 600 .env
 docker compose up -d --build
-./scripts/deploy_eas.sh        # Compile all 9 EAs (or pass one folder, e.g. ./scripts/deploy_eas.sh ict_forex)
+./scripts/deploy_eas.sh        # Compile all 10 EAs (or pass one folder, e.g. ./scripts/deploy_eas.sh ict_forex)
 ```
+
+### Option C — Migrating or Cloning to Another VPS
+
+To clone your already-configured MT5 charts, `AutoTrading` state, broker `Config/`, `.ex5` binaries, and `.set` presets onto a new `x86_64` VPS:
+
+1. On the source VPS, run `./scripts/backup_mt5.sh` (creates `backups/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz`).
+2. Copy the repo (`.env.example` → `.env` configured with `chmod 600`) and backup file to the new VPS, then run `./scripts/setup_vps.sh`.
+3. Stop `forex-mt5-suite`, extract the backup into `/config/.wine/drive_c/Program Files/MetaTrader 5` inside the `forex_mt5_suite_data` volume, and restart `forex-mt5-suite`. See [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for exact commands.
 
 ---
 
-## Connecting via SSH-Tunneled noVNC
+## Connecting via SSH-Tunneled noVNC & Dashboard
 
-Ports `6080` and `5900` are bound strictly to `127.0.0.1` on the VPS so VNC is never exposed to the public internet.
+Ports `6080` (noVNC), `5900` (VNC), and `8085` (Command Center Dashboard) bind strictly to `127.0.0.1` on the VPS so they are never exposed to the public internet.
 
-1. Retrieve your VNC password:
+1. Retrieve your VNC / Dashboard credentials:
    ```bash
-   grep '^VNC_PASSWORD=' /opt/trading-bot/.env
+   grep -E '^(VNC_PASSWORD|DASHBOARD_USERNAME|DASHBOARD_PASSWORD)=' /opt/trading-bot/.env
    ```
-2. Open an SSH tunnel from your local PC:
+2. Open an SSH tunnel from your local PC *(requires `AllowTcpForwarding local` / `PermitOpen 127.0.0.1:6080 127.0.0.1:8085` in `sshd`)*:
    ```bash
-   ssh -L 6080:127.0.0.1:6080 user@YOUR_VPS_IP
+   ssh -L 6080:127.0.0.1:6080 -L 8085:127.0.0.1:8085 user@YOUR_VPS_IP
    ```
 3. Open in your browser:
-   ```text
-   http://127.0.0.1:6080/vnc.html?host=127.0.0.1&port=6080&path=websockify&encrypt=0&resize=scale&autoconnect=1
-   ```
+   - **MT5 GUI (noVNC):** `http://127.0.0.1:6080/vnc.html?host=127.0.0.1&port=6080&path=websockify&encrypt=0&resize=scale&autoconnect=1`
+   - **Admin Dashboard:** `http://127.0.0.1:8085` *(set `DASHBOARD_SECURE_COOKIE=false` in `.env` when using HTTP over SSH tunnel)*
 
 ---
 
