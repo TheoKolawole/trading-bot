@@ -659,4 +659,180 @@ void BotBridge_Heartbeat(const ulong magic,
    FileMove(tmpPath, FILE_COMMON, dstPath, FILE_COMMON | FILE_REWRITE);
 }
 
+//+------------------------------------------------------------------+
+//| Portfolio Exposure Caps (Max Global Trades & Max Per Symbol)     |
+//+------------------------------------------------------------------+
+#define BRIDGE_GV_PORTFOLIO_MUTEX "BOT_PF_MUTEX"
+#define BRIDGE_GV_SYM_CLAIM_PFX   "BOT_CLAIM_"
+#define BRIDGE_CLAIM_TTL_SEC      15
+
+bool BotBridge_HasStringItem(const string &arr[], const string val)
+{
+   int n = ArraySize(arr);
+   for(int i = 0; i < n; i++)
+      if(arr[i] == val) return(true);
+   return(false);
+}
+
+void BotBridge_AddUniqueString(string &arr[], const string val)
+{
+   if(StringLen(val) == 0 || BotBridge_HasStringItem(arr, val))
+      return;
+   int n = ArraySize(arr);
+   ArrayResize(arr, n + 1);
+   arr[n] = val;
+}
+
+void BotBridge_CountPortfolioExposure(const string targetSymbol,
+                                      int &outSymbolActive,
+                                      int &outGlobalActive)
+{
+   outSymbolActive = 0;
+   outGlobalActive = 0;
+
+   string targetTok = BotBridge_CleanToken(targetSymbol);
+   string activeTokens[];
+   ArrayResize(activeTokens, 0);
+
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      string sym = PositionGetString(POSITION_SYMBOL);
+      string tok = BotBridge_CleanToken(sym);
+      BotBridge_AddUniqueString(activeTokens, tok);
+      outGlobalActive++;
+      if(sym == targetSymbol || tok == targetTok)
+         outSymbolActive++;
+   }
+
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = OrderGetTicket(i);
+      if(tk == 0) continue;
+      string sym = OrderGetString(ORDER_SYMBOL);
+      string tok = BotBridge_CleanToken(sym);
+      BotBridge_AddUniqueString(activeTokens, tok);
+      outGlobalActive++;
+      if(sym == targetSymbol || tok == targetTok)
+         outSymbolActive++;
+   }
+
+   if(!BotBridge_IsLiveRuntime())
+      return;
+
+   int pfxLen = StringLen(BRIDGE_GV_SYM_CLAIM_PFX);
+   double nowSec = (double)(long)TimeLocal();
+   for(int i = GlobalVariablesTotal() - 1; i >= 0; i--)
+   {
+      string gname = GlobalVariableName(i);
+      if(StringFind(gname, BRIDGE_GV_SYM_CLAIM_PFX) != 0)
+         continue;
+      double claimSec = GlobalVariableGet(gname);
+      if(claimSec <= 0.0 || (nowSec - claimSec) > BRIDGE_CLAIM_TTL_SEC)
+      {
+         GlobalVariableDel(gname);
+         continue;
+      }
+      string tok = StringSubstr(gname, pfxLen);
+      // Do not double-count once MT5 already shows an open position or pending order
+      if(BotBridge_HasStringItem(activeTokens, tok))
+         continue;
+      BotBridge_AddUniqueString(activeTokens, tok);
+      outGlobalActive++;
+      if(tok == targetTok)
+         outSymbolActive++;
+   }
+}
+
+bool BotBridge_CheckPortfolioCaps(const string symbol,
+                                  const int maxPerSymbol,
+                                  const int maxGlobalTrades,
+                                  string &outReason,
+                                  string &outDetail)
+{
+   outReason = "";
+   outDetail = "";
+   if(maxPerSymbol <= 0 && maxGlobalTrades <= 0)
+      return(true);
+
+   int symActive = 0, globalActive = 0;
+   BotBridge_CountPortfolioExposure(symbol, symActive, globalActive);
+
+   if(maxPerSymbol > 0 && symActive >= maxPerSymbol)
+   {
+      outReason = "MAX_PER_SYMBOL";
+      outDetail = StringFormat("%s active=%d/%d (global=%d/%d)",
+                               symbol, symActive, maxPerSymbol, globalActive, maxGlobalTrades);
+      return(false);
+   }
+   if(maxGlobalTrades > 0 && globalActive >= maxGlobalTrades)
+   {
+      outReason = "MAX_GLOBAL_TRADES";
+      outDetail = StringFormat("global=%d/%d (%s active=%d)",
+                               globalActive, maxGlobalTrades, symbol, symActive);
+      return(false);
+   }
+   return(true);
+}
+
+bool BotBridge_AcquirePortfolioMutex()
+{
+   if(!GlobalVariableCheck(BRIDGE_GV_PORTFOLIO_MUTEX))
+   {
+      GlobalVariableTemp(BRIDGE_GV_PORTFOLIO_MUTEX);
+      GlobalVariableSet(BRIDGE_GV_PORTFOLIO_MUTEX, 0.0);
+   }
+   for(int attempt = 0; attempt < 50; attempt++)
+   {
+      double nowSec = (double)(long)TimeLocal();
+      if(nowSec <= 0.0) nowSec = 1.0;
+      if(GlobalVariableSetOnCondition(BRIDGE_GV_PORTFOLIO_MUTEX, nowSec, 0.0))
+         return(true);
+      double cur = GlobalVariableGet(BRIDGE_GV_PORTFOLIO_MUTEX);
+      if(cur > 0.0 && (nowSec - cur) > 5.0)
+         GlobalVariableSetOnCondition(BRIDGE_GV_PORTFOLIO_MUTEX, 0.0, cur);
+      Sleep(10);
+   }
+   return(false);
+}
+
+bool BotBridge_TryReservePortfolioSlot(const string symbol,
+                                       const int maxPerSymbol,
+                                       const int maxGlobalTrades,
+                                       string &outReason,
+                                       string &outDetail)
+{
+   if(!BotBridge_IsLiveRuntime())
+      return(BotBridge_CheckPortfolioCaps(symbol, maxPerSymbol, maxGlobalTrades, outReason, outDetail));
+
+   if(maxPerSymbol <= 0 && maxGlobalTrades <= 0)
+      return(true);
+
+   if(!BotBridge_AcquirePortfolioMutex())
+   {
+      outReason = "PORTFOLIO_LOCK_BUSY";
+      outDetail = StringFormat("Mutex timeout reserving slot for %s", symbol);
+      return(false);
+   }
+
+   bool allowed = BotBridge_CheckPortfolioCaps(symbol, maxPerSymbol, maxGlobalTrades, outReason, outDetail);
+   if(allowed)
+   {
+      string claimKey = BRIDGE_GV_SYM_CLAIM_PFX + BotBridge_CleanToken(symbol);
+      GlobalVariableTemp(claimKey);
+      GlobalVariableSet(claimKey, (double)(long)TimeLocal());
+   }
+   GlobalVariableSet(BRIDGE_GV_PORTFOLIO_MUTEX, 0.0);
+   return(allowed);
+}
+
+void BotBridge_ReleasePortfolioSlot(const string symbol, const bool orderSucceeded)
+{
+   if(!BotBridge_IsLiveRuntime())
+      return;
+   if(!orderSucceeded)
+      GlobalVariableDel(BRIDGE_GV_SYM_CLAIM_PFX + BotBridge_CleanToken(symbol));
+}
+
 #endif // __BOT_BRIDGE_MQH__

@@ -129,6 +129,8 @@ input int                  InpCooldownBars          = 6;                       /
 input int                  InpMaxTradesPerDay       = 2;                       // Max Entries Per Day on This Symbol
 input int                  InpMaxConsecLossesDay    = 2;                       // Pause Symbol After N Consecutive Losses Today
 input int                  InpMaxPortfolioPositions = 3;                       // Max Simultaneous Open Positions (This Magic)
+input int                  InpMaxGlobalTrades       = 4;                       // Max Simultaneous Active Trades (All EAs, 0 = Off)
+input int                  InpMaxTradesPerSymbolAll = 1;                       // Max Active Trades Per Symbol (All EAs, 0 = Off)
 input double               InpMaxDailyLossPct       = 2.5;                     // Account Daily Loss Circuit Breaker (%, 0 = Off)
 input ulong                InpMaxSlippagePoints     = 15;                      // Max Deviation / Slippage (Points)
 input bool                 InpAllowLiveTrading      = false;                   // SAFETY: Allow Real/Live Account Trading
@@ -569,6 +571,13 @@ void OnNewBar()
       return;
    }
 
+   string pfReason = "", pfDetail = "";
+   if(!BotBridge_CheckPortfolioCaps(_Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period, pfReason, pfDetail);
+      return;
+   }
+
    // 5. Evaluate HTF / Midnight bias
    int bias = EvaluateBias2022(closedBarTime);
    if(bias == 99)
@@ -793,6 +802,15 @@ void ProcessRetestConfirmation(const double atrVal, const int currentKZId)
       return;
    }
 
+   string pfReason = "", pfDetail = "";
+   if(!BotBridge_CheckPortfolioCaps(_Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), pfReason + ": " + pfDetail);
+      g_activeRetest.valid = false;
+      return;
+   }
+
    SICT_LiquidityPool pools[];
    ICT_CollectLiquidityPools(_Symbol, _Period, TimeCurrent(), g_tcfg,
                              InpUsePDHL, InpUsePWHL, InpUseAsianHL, InpUseLondonHL,
@@ -993,7 +1011,16 @@ void Submit2022Order(const SICT_Setup &setup, const SICT_LiquidityPool &pools[],
       return;
    }
 
-   // 6. Submit Order
+   // 6. Atomic Portfolio & Per-Symbol Slot Reservation + Submit Order
+   string pfReason = "", pfDetail = "";
+   if(!BotBridge_TryReservePortfolioSlot(_Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
+   {
+      PrintFormat("[ICT22 CAP] %s: %s", pfReason, pfDetail);
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), pfReason + ": " + pfDetail);
+      return;
+   }
+
    bool ok = false;
    if(useMarket)
    {
@@ -1008,6 +1035,7 @@ void Submit2022Order(const SICT_Setup &setup, const SICT_LiquidityPool &pools[],
            : g_trade.SellLimit(lots, entryPrice, _Symbol, slPrice, tpPrice, ORDER_TIME_GTC, 0, InpTradeComment);
       if(ok) g_pendingExpiryTime = expiryTime;
    }
+   BotBridge_ReleasePortfolioSlot(_Symbol, ok);
 
    if(ok)
    {

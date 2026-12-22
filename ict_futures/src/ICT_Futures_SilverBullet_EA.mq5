@@ -128,6 +128,8 @@ input double               InpMaxSpreadToSLPct      = 12.0;                    /
 input int                  InpMaxTradesPerDay       = 2;                       // Max Entries Per Day on This Symbol
 input int                  InpMaxConsecLossesDay    = 2;                       // Pause Symbol After N Consecutive Losses Today
 input int                  InpMaxPortfolioPositions = 2;                       // Max Simultaneous Open Positions (This Magic)
+input int                  InpMaxGlobalTrades       = 4;                       // Max Simultaneous Active Trades (All EAs, 0 = Off)
+input int                  InpMaxTradesPerSymbolAll = 1;                       // Max Active Trades Per Symbol (All EAs, 0 = Off)
 input double               InpMaxDailyLossPct       = 2.0;                     // Daily Account Loss Circuit Breaker (%, 0 = Off)
 input double               InpDailyProfitLockPct    = 0.0;                     // Optional Prop-Firm Daily Profit Lock (%, 0 = Off)
 input ulong                InpMaxSlippagePoints     = 50;                      // Max Deviation / Slippage (Points)
@@ -579,6 +581,13 @@ void OnNewBar()
       return;
    }
 
+   string pfReason = "", pfDetail = "";
+   if(!BotBridge_CheckPortfolioCaps(_Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
+   {
+      BotBridge_LogSkipOncePerBar(InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period, pfReason, pfDetail);
+      return;
+   }
+
    int biasFilter = (InpEnforceBiasInNYPMOnly && winIdBar1 != 3) ? 0 : EvaluateBias(closedBarTime);
    if(biasFilter == 99) return;
 
@@ -798,6 +807,15 @@ void ProcessRetestConfirmation(const double atrVal, const MqlDateTime &nyNow)
       return;
    }
 
+   string pfReason = "", pfDetail = "";
+   if(!BotBridge_CheckPortfolioCaps(_Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
+   {
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), pfReason + ": " + pfDetail);
+      g_activeRetest.valid = false;
+      return;
+   }
+
    SFUT_LiquidityPool pools[];
    FUT_CollectLiquidityPools(_Symbol, _Period, TimeCurrent(), g_tcfg,
                              InpUsePDHL, false, InpUseOvernightHL, InpUseOpeningRangeHL,
@@ -953,6 +971,15 @@ void SubmitOrder(const SFUT_Setup &setup, const SFUT_LiquidityPool &pools[],
       return;
    }
 
+   string pfReason = "", pfDetail = "";
+   if(!BotBridge_TryReservePortfolioSlot(_Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
+   {
+      PrintFormat("[FUT SB CAP] %s: %s", pfReason, pfDetail);
+      BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Futures_SilverBullet_EA", _Symbol, _Period,
+                         (dir > 0 ? "BUY" : "SELL"), pfReason + ": " + pfDetail);
+      return;
+   }
+
    bool ok = false;
    if(useMarket)
    {
@@ -965,6 +992,7 @@ void SubmitOrder(const SFUT_Setup &setup, const SFUT_LiquidityPool &pools[],
                      : g_trade.SellLimit(lots, entryPrice, _Symbol, slPrice, tpPrice, ORDER_TIME_GTC, 0, InpTradeComment);
       if(ok) g_pendingExpiryTime = expiryTime;
    }
+   BotBridge_ReleasePortfolioSlot(_Symbol, ok);
 
    if(ok)
    {
