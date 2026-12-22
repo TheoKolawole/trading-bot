@@ -1,14 +1,46 @@
 #!/usr/bin/env bash
 # One-command bootstrap for a fresh x86_64 Ubuntu 22.04 / 24.04+ Linux VPS:
 # 1. Installs Docker Engine & Compose plugin if not already installed
-# 2. Creates .env with a generated 16-character VNC_PASSWORD (chmod 600) and auto-tuned CPU/RAM caps
-# 3. Builds and starts the isolated forex-mt5-suite container
-# 4. Waits for first-boot MetaTrader 5 installation and compiles all 9 Expert Advisors
+# 2. Creates .env with generated VNC & Dashboard credentials (chmod 600) and auto-tuned CPU/RAM caps
+# 3. Builds and starts the isolated forex-mt5-suite & trading-bot-dashboard containers
+# 4. Waits for first-boot MetaTrader 5 installation and compiles all 10 Expert Advisors + 30 presets
+# 5. Optionally restores a backup (--restore <file>) or attaches the 8 validated ICT charts (--attach-charts)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "${ROOT_DIR}"
+
+ATTACH_CHARTS=0
+CHART_RISK="0.50"
+RESTORE_ARCHIVE=""
+SECURE_COOKIE="false"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --attach-charts)
+            ATTACH_CHARTS=1
+            shift
+            ;;
+        --risk)
+            CHART_RISK="$2"
+            shift 2
+            ;;
+        --restore)
+            RESTORE_ARCHIVE="$2"
+            shift 2
+            ;;
+        --secure-cookie)
+            SECURE_COOKIE="true"
+            shift
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            echo "Usage: $0 [--attach-charts] [--risk 0.50] [--restore <backup.tar.gz>] [--secure-cookie]" >&2
+            exit 2
+            ;;
+    esac
+done
 
 if [ "$(uname -m)" != "x86_64" ]; then
     echo "ERROR: MetaTrader 5 under Wine requires an x86_64 (amd64) Linux VPS (detected: $(uname -m))."
@@ -31,6 +63,8 @@ fi
 if [ ! -f .env ]; then
     cp .env.example .env
     VNC_PW="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 16)"
+    DASH_PW="$(openssl rand -base64 24 | tr -dc 'A-Za-z0-9' | head -c 20)"
+    DASH_SEC="$(openssl rand -hex 32)"
 
     TOTAL_CPUS="$(nproc)"
     TOTAL_MEM_MB="$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)"
@@ -46,16 +80,19 @@ if [ ! -f .env ]; then
     sed -i "s|^MEM_LIMIT=.*|MEM_LIMIT=${MEM_CAP_MB}m|" .env
     sed -i "s|^MEMSWAP_LIMIT=.*|MEMSWAP_LIMIT=${SWAP_CAP_MB}m|" .env
     sed -i "s|^SHM_SIZE=.*|SHM_SIZE=${SHM_MB}m|" .env
+    sed -i "s|^DASHBOARD_PASSWORD=.*|DASHBOARD_PASSWORD=${DASH_PW}|" .env
+    sed -i "s|^DASHBOARD_SESSION_SECRET=.*|DASHBOARD_SESSION_SECRET=${DASH_SEC}|" .env
+    sed -i "s|^DASHBOARD_SECURE_COOKIE=.*|DASHBOARD_SECURE_COOKIE=${SECURE_COOKIE}|" .env
     chmod 600 .env
     echo "==> Created .env (chmod 600) tuned for ${TOTAL_CPUS} vCPU / ${TOTAL_MEM_MB} MB RAM (Container cap: ${CPU_CAP} CPUs, ${MEM_CAP_MB}m RAM)."
 else
     echo "==> Existing .env detected; preserving your settings."
 fi
 
-chmod +x docker/start.sh scripts/deploy_eas.sh scripts/backup_mt5.sh
+chmod +x docker/start.sh scripts/*.sh
 
-# 3. Build and start the container
-echo "==> Building and starting forex-mt5-suite..."
+# 3. Build and start both containers (MT5 + Web Dashboard)
+echo "==> Building and starting forex-mt5-suite & trading-bot-dashboard..."
 ${DOCKER_CMD} compose up -d --build
 
 # 4. Wait for MetaTrader 5 first-boot install & Standard Library unpacking
@@ -79,15 +116,23 @@ if [ "${READY}" -ne 1 ]; then
     exit 0
 fi
 
-# 5. Deploy & compile all 9 Expert Advisors and 29 presets
+# 5. Deploy & compile all 10 Expert Advisors and 30 presets
 CONTAINER_NAME="forex-mt5-suite" ./scripts/deploy_eas.sh
+
+# 6. Optional backup restore or validated chart attachment
+if [ -n "${RESTORE_ARCHIVE}" ]; then
+    "${SCRIPT_DIR}/restore_mt5.sh" "${RESTORE_ARCHIVE}"
+elif [ "${ATTACH_CHARTS}" -eq 1 ]; then
+    "${SCRIPT_DIR}/attach_charts.sh" "${CHART_RISK}"
+fi
 
 echo ""
 echo "=================================================================="
 echo " Setup Complete!"
-echo " 1. Show VNC password:  grep '^VNC_PASSWORD=' ${ROOT_DIR}/.env"
+echo " 1. Show credentials:  grep -E '^(VNC_PASSWORD|DASHBOARD_USERNAME|DASHBOARD_PASSWORD)=' ${ROOT_DIR}/.env"
 echo " 2. From your PC, open SSH tunnel:"
-echo "      ssh -L 6080:127.0.0.1:6080 $(whoami)@YOUR_VPS_IP"
-echo " 3. Open browser:"
-echo "      http://127.0.0.1:6080/vnc.html?host=127.0.0.1&port=6080&path=websockify&encrypt=0&resize=scale&autoconnect=1"
+echo "      ssh -L 6080:127.0.0.1:6080 -L 8085:127.0.0.1:8085 $(whoami)@YOUR_VPS_IP"
+echo " 3. Open in browser:"
+echo "      noVNC MT5 GUI: http://127.0.0.1:6080/vnc.html?host=127.0.0.1&port=6080&path=websockify&encrypt=0&resize=scale&autoconnect=1"
+echo "      Dashboard:     http://127.0.0.1:8085"
 echo "=================================================================="

@@ -19,9 +19,12 @@ trading-bot/
 │   ├── Dockerfile                       # Ubuntu 22.04 + WineHQ Staging 12.0 + noVNC v1.5.0
 │   └── start.sh                         # 1600x900x24 Xvfb, x11vnc, websockify, MT5 /portable watchdog
 ├── scripts/
-│   ├── setup_vps.sh                     # One-command fresh VPS bootstrap (auto-tunes CPU/RAM + compiles all EAs)
+│   ├── setup_vps.sh                     # One-command fresh VPS bootstrap (auto-tunes .env, builds MT5+Dashboard, compiles EAs)
 │   ├── deploy_eas.sh                    # Compiles all 10 EAs (or 1 target strategy) & installs all 30 presets
-│   └── backup_mt5.sh                    # Archives MT5 config, profiles, presets, and logs
+│   ├── attach_charts.sh                 # Enables AutoTrading & attaches all 8 validated ICT + Bridge charts
+│   ├── backup_mt5.sh                    # Archives MT5 config, chart profiles, presets, logs & news CSV
+│   ├── restore_mt5.sh                   # Restores a backup_mt5.sh archive into forex_mt5_suite_data
+│   └── remote_deploy.ps1                # One-command Windows -> Linux VPS fresh install or backup migration
 ├── bridge/                              # MT5 <-> Web Dashboard Bridge (`Dashboard_Bridge_EA`, Magic 900001) & `BotBridge.mqh`
 ├── dashboard/                           # FastAPI + SQLite + WebSocket Web Command Center (Performance, EA Pause/Start, Trade Desk & Logs)
 ├── ma_20_50_200/                        # Suite 1: 20/50/200 MA & Multi-Timeframe H1 -> M5/M15
@@ -79,20 +82,31 @@ All 10 EAs (`9` trading EAs + `Dashboard_Bridge_EA`) use distinct `MagicNumber` 
 - **CPU & RAM:** **4+ vCPU / 8 GB RAM** (ideal for multi-core parallel Strategy Tester optimization + running multiple charts smoothly; **2 vCPU / 4 GB RAM** minimum)
 - **Disk:** **40+ GB NVMe/SSD** (gives plenty of room for multi-year Exness/broker real-tick history caches)
 
-### Option A — One-Command Automated Setup (`setup_vps.sh`)
+### Option A — One-Command Automated Setup (`setup_vps.sh` or `remote_deploy.ps1`)
 
+**From your Windows PC (one command over SSH):**
+```powershell
+# Fresh VPS install + automatically attach all 8 validated ICT + Bridge charts (0.50% risk):
+.\scripts\remote_deploy.ps1 -TargetHost YOUR_VPS_IP -User ubuntu -AttachCharts
+
+# Or exact migration from an existing VPS backup:
+.\scripts\remote_deploy.ps1 -TargetHost YOUR_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz
+```
+
+**Or directly on the VPS:**
 ```bash
 git clone <YOUR_REPO_URL> /opt/trading-bot
 cd /opt/trading-bot
 chmod +x scripts/*.sh docker/start.sh
-./scripts/setup_vps.sh
+./scripts/setup_vps.sh --attach-charts --risk 0.50
 ```
 
 `setup_vps.sh` automatically:
 1. Installs Docker Engine + Compose if missing.
-2. Generates `.env` (`chmod 600`) with a random 16-character `VNC_PASSWORD` and auto-tunes `CPU_LIMIT`, `MEM_LIMIT`, and `SHM_SIZE` to your VPS hardware (leaving ~15% CPU and ~1 GB RAM headroom for the host OS).
-3. Builds and starts `forex-mt5-suite` on an isolated bridge network (`172.29.0.0/24`) with `1600x900x24` TrueColor resolution.
+2. Generates `.env` (`chmod 600`) with random `VNC_PASSWORD`, `DASHBOARD_PASSWORD`, and `DASHBOARD_SESSION_SECRET`, sets `DASHBOARD_SECURE_COOKIE=false` (overridable via `--secure-cookie`), and auto-tunes `CPU_LIMIT`, `MEM_LIMIT`, and `SHM_SIZE` to your VPS hardware.
+3. Builds and starts both `forex-mt5-suite` and `trading-bot-dashboard` on an isolated bridge network (`172.29.0.0/24`).
 4. Waits for first-boot MT5 portable setup and compiles **all 10 Expert Advisors** + installs **all 30 `.set` presets** into both `MQL5/Presets/` and `MQL5/Profiles/Tester/`.
+5. With `--attach-charts`, automatically enables `AutoTrading` and attaches all 8 validated charts (`EURUSDm M15` ×2, `GBPUSDm M15`, `US500m M5` ×2, `USTECm M5` ×2, `Dashboard_Bridge_EA`); with `--restore <archive>`, restores your saved backup automatically.
 
 ### Option B — Manual Control
 
@@ -106,11 +120,10 @@ docker compose up -d --build
 
 ### Option C — Migrating or Cloning to Another VPS
 
-To clone your already-configured MT5 charts, `AutoTrading` state, broker `Config/`, `.ex5` binaries, and `.set` presets onto a new `x86_64` VPS:
+Use the automated restore flag (`./scripts/setup_vps.sh --restore <backup.tar.gz>`) or run [`remote_deploy.ps1`](./scripts/remote_deploy.ps1) with `-BackupFile` from Windows:
 
 1. On the source VPS, run `./scripts/backup_mt5.sh` (creates `backups/mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz`).
-2. Copy the repo (`.env.example` → `.env` configured with `chmod 600`) and backup file to the new VPS, then run `./scripts/setup_vps.sh`.
-3. Stop `forex-mt5-suite`, extract the backup into `/config/.wine/drive_c/Program Files/MetaTrader 5` inside the `forex_mt5_suite_data` volume, and restart `forex-mt5-suite`. See [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for exact commands.
+2. Run `.\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz` (or copy the backup to the new VPS and run `./scripts/setup_vps.sh --restore /path/to/backup.tar.gz` / `./scripts/restore_mt5.sh`). See [`SYSTEM_DOCUMENTATION.md`](./SYSTEM_DOCUMENTATION.md#20-setting-up-elsewhere-or-migrating-to-a-new-vps) for details.
 
 ---
 

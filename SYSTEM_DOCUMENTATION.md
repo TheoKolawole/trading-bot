@@ -424,7 +424,24 @@ All 5 companion EAs share the repository conventions (`InpAllowLiveTrading = fal
 - **Recommended Resources:** `4+ vCPU / 8 GB RAM` (minimum `2 vCPU / 4 GB RAM`) and `25–40+ GB` SSD/NVMe disk.
 - **SSH Port Forwarding:** For browser access to noVNC (`6080`) and the Dashboard (`8085`), ensure `/etc/ssh/sshd_config*` permits `AllowTcpForwarding local` and `PermitOpen 127.0.0.1:6080 127.0.0.1:8085` for your tunnel user.
 
-### Option A — Fresh Install on a Brand-New VPS
+### One-Click / Single-Command Automation Scripts
+Everything below can be executed in **one command** using the repository's automation scripts:
+- **From Windows PC ([`scripts/remote_deploy.ps1`](./scripts/remote_deploy.ps1)):**
+  - Fresh VPS + auto-attach all 8 validated charts (`0.50%` risk) + enable AutoTrading + auto-generate VNC & Dashboard credentials:
+    ```powershell
+    .\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -AttachCharts -RiskPercent 0.50
+    ```
+  - Exact clone / migration from an existing `backup_mt5.sh` snapshot:
+    ```powershell
+    .\scripts\remote_deploy.ps1 -TargetHost NEW_VPS_IP -User ubuntu -BackupFile .\mt5_suite_backup_YYYYMMDD_HHMMSS.tar.gz
+    ```
+- **Directly on a Linux VPS:**
+  - [`scripts/setup_vps.sh`](./scripts/setup_vps.sh) `--attach-charts [--risk 0.50]` or `--restore <backup.tar.gz>` (add `--secure-cookie` if serving Dashboard behind HTTPS Caddy).
+  - Standalone helpers: [`scripts/attach_charts.sh`](./scripts/attach_charts.sh) `[risk_pct]` and [`scripts/restore_mt5.sh`](./scripts/restore_mt5.sh) `<backup.tar.gz>`.
+
+### Manual Step-by-Step Reference
+
+#### Option A — Fresh Install on a Brand-New VPS
 1. **Transfer the repository** (from Windows PowerShell, always write a temp tarball instead of piping `tar -czf - | ssh`):
    ```powershell
    tar --exclude='.git' --exclude='.env' --exclude='backups' -czf "$env:TEMP\trading-bot.tar.gz" -C "c:\Users\theok\Documents\Projects\trading-bot" .
@@ -457,7 +474,7 @@ All 5 companion EAs share the repository conventions (`InpAllowLiveTrading = fal
    - Attach the validated charts + `Dashboard_Bridge_EA` (attaching any ICT EA once live also auto-exports `Common\Files\mt5_high_impact_news.csv`).
    - If using a non-Exness broker, update `InpBrokerBaseGMTOffset` and `InpBrokerDSTMode` (e.g., `2` and `1` for FTMO/IC Markets EET US-DST servers).
 
-### Option B — Exact Migration / Clone From Existing VPS
+#### Option B — Exact Migration / Clone From Existing VPS
 To reproduce the exact live charts, risk overrides, `Config/` login state, `AutoTrading` settings, and `.ex5`/`.set` files on another VPS:
 1. On the source VPS, create a fresh archive via [`scripts/backup_mt5.sh`](./scripts/backup_mt5.sh):
    ```bash
