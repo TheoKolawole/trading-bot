@@ -247,7 +247,7 @@ Every EA uses a unique `InpMagicNumber` so you can safely run multiple EAs on th
 | `InpMaxTradesPerDay` | Hard cap on filled trades per day per symbol (`2–3`). |
 | `InpMaxConsecLossesDay` | Pauses that symbol for the rest of the day after `2` straight losses. |
 | `InpMaxPortfolioPositions` | Max simultaneous open positions sharing this EA's Magic Number (`2–3`). |
-| `InpMaxGlobalTrades` / `InpMaxTradesPerSymbolAll` | Global cross-EA caps (`4` max simultaneous active trades across the whole account, `1` active trade/pending order per symbol at a time across all EAs; `0 = Off`). |
+| `InpMaxGlobalTrades` / `InpMaxTradesPerSymbolAll` | Global cross-EA caps (`4` max simultaneous active trades across the whole account; per-symbol cross-model limit `0 = Off` so `2022` and `Silver Bullet` can both trade a symbol within the global cap of `4`). |
 | `InpMaxDailyLossPct` | Account-wide daily drawdown circuit breaker (`2.0%–2.5%` stops new entries until next day). |
 | `InpDailyProfitLockPct` *(Futures)* | Optional prop-firm daily profit lock (`0.0` = off; e.g., `3.0` stops trading once up `+3%` on the day). |
 | `InpMaxSlippagePoints` | Max allowed execution deviation in broker points (`15` Forex, `50` Futures). |

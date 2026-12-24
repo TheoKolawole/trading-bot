@@ -64,7 +64,7 @@ string        g_lastCmdSummary  = "None";
 string        g_watchSymbols[];
 
 // Known strategy magic numbers persisted in control_state.txt
-const ulong   KNOWN_MAGICS[9] = { 610200, 620200, 630200, 640200, 2050200, 515200, 710100, 720200, 730300 };
+const ulong   KNOWN_MAGICS[] = { 610200, 620200, 630200, 640200, 2050200, 515200, 710100, 720200, 730300, 740400 };
 
 //+------------------------------------------------------------------+
 //| Helper: Pip / Handle size for display & SL/TP calculations       |

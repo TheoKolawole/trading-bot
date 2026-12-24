@@ -268,6 +268,7 @@ string BotBridge_StrategyNameByMagic(const ulong magic)
    if(magic == 710100)  return("SessionRangeBreakout_EA");
    if(magic == 720200)  return("DonchianTurtle_EA");
    if(magic == 730300)  return("BollingerRSI_MeanRev_EA");
+   if(magic == 740400)  return("PortfolioMeanRev_EA");
    if(magic == 900001)  return("Dashboard_Manual");
    if(magic == 0)       return("Manual_MT5");
    return("EA_" + IntegerToString((long)magic));
@@ -664,7 +665,7 @@ void BotBridge_Heartbeat(const ulong magic,
 //+------------------------------------------------------------------+
 #define BRIDGE_GV_PORTFOLIO_MUTEX "BOT_PF_MUTEX"
 #define BRIDGE_GV_SYM_CLAIM_PFX   "BOT_CLAIM_"
-#define BRIDGE_CLAIM_TTL_SEC      15
+#define BRIDGE_CLAIM_TTL_SEC      5
 
 bool BotBridge_HasStringItem(const string &arr[], const string val)
 {
@@ -683,6 +684,35 @@ void BotBridge_AddUniqueString(string &arr[], const string val)
    arr[n] = val;
 }
 
+string BotBridge_MakeClaimTag(const ulong magic, const string symToken)
+{
+   return(StringFormat("%I64u_%s", magic, symToken));
+}
+
+bool BotBridge_HasMagicSymbolActive(const ulong magic, const string symbol)
+{
+   string targetTok = BotBridge_CleanToken(symbol);
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = PositionGetTicket(i);
+      if(tk == 0) continue;
+      if((ulong)PositionGetInteger(POSITION_MAGIC) != magic) continue;
+      string sym = PositionGetString(POSITION_SYMBOL);
+      if(sym == symbol || BotBridge_CleanToken(sym) == targetTok)
+         return(true);
+   }
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      ulong tk = OrderGetTicket(i);
+      if(tk == 0) continue;
+      if((ulong)OrderGetInteger(ORDER_MAGIC) != magic) continue;
+      string sym = OrderGetString(ORDER_SYMBOL);
+      if(sym == symbol || BotBridge_CleanToken(sym) == targetTok)
+         return(true);
+   }
+   return(false);
+}
+
 void BotBridge_CountPortfolioExposure(const string targetSymbol,
                                       int &outSymbolActive,
                                       int &outGlobalActive)
@@ -691,8 +721,8 @@ void BotBridge_CountPortfolioExposure(const string targetSymbol,
    outGlobalActive = 0;
 
    string targetTok = BotBridge_CleanToken(targetSymbol);
-   string activeTokens[];
-   ArrayResize(activeTokens, 0);
+   string activeClaims[];
+   ArrayResize(activeClaims, 0);
 
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
@@ -700,7 +730,8 @@ void BotBridge_CountPortfolioExposure(const string targetSymbol,
       if(tk == 0) continue;
       string sym = PositionGetString(POSITION_SYMBOL);
       string tok = BotBridge_CleanToken(sym);
-      BotBridge_AddUniqueString(activeTokens, tok);
+      ulong  mg  = (ulong)PositionGetInteger(POSITION_MAGIC);
+      BotBridge_AddUniqueString(activeClaims, BotBridge_MakeClaimTag(mg, tok));
       outGlobalActive++;
       if(sym == targetSymbol || tok == targetTok)
          outSymbolActive++;
@@ -712,7 +743,8 @@ void BotBridge_CountPortfolioExposure(const string targetSymbol,
       if(tk == 0) continue;
       string sym = OrderGetString(ORDER_SYMBOL);
       string tok = BotBridge_CleanToken(sym);
-      BotBridge_AddUniqueString(activeTokens, tok);
+      ulong  mg  = (ulong)OrderGetInteger(ORDER_MAGIC);
+      BotBridge_AddUniqueString(activeClaims, BotBridge_MakeClaimTag(mg, tok));
       outGlobalActive++;
       if(sym == targetSymbol || tok == targetTok)
          outSymbolActive++;
@@ -734,13 +766,15 @@ void BotBridge_CountPortfolioExposure(const string targetSymbol,
          GlobalVariableDel(gname);
          continue;
       }
-      string tok = StringSubstr(gname, pfxLen);
-      // Do not double-count once MT5 already shows an open position or pending order
-      if(BotBridge_HasStringItem(activeTokens, tok))
+      string claimTag = StringSubstr(gname, pfxLen);
+      // Keyed as "<magic>_<symToken>"; do not double-count once MT5 lists that magic+symbol order/position
+      if(BotBridge_HasStringItem(activeClaims, claimTag))
          continue;
-      BotBridge_AddUniqueString(activeTokens, tok);
+      BotBridge_AddUniqueString(activeClaims, claimTag);
       outGlobalActive++;
-      if(tok == targetTok)
+      int sep = StringFind(claimTag, "_");
+      string symTok = (sep >= 0) ? StringSubstr(claimTag, sep + 1) : claimTag;
+      if(symTok == targetTok)
          outSymbolActive++;
    }
 }
@@ -797,7 +831,8 @@ bool BotBridge_AcquirePortfolioMutex()
    return(false);
 }
 
-bool BotBridge_TryReservePortfolioSlot(const string symbol,
+bool BotBridge_TryReservePortfolioSlot(const ulong magic,
+                                       const string symbol,
                                        const int maxPerSymbol,
                                        const int maxGlobalTrades,
                                        string &outReason,
@@ -819,7 +854,7 @@ bool BotBridge_TryReservePortfolioSlot(const string symbol,
    bool allowed = BotBridge_CheckPortfolioCaps(symbol, maxPerSymbol, maxGlobalTrades, outReason, outDetail);
    if(allowed)
    {
-      string claimKey = BRIDGE_GV_SYM_CLAIM_PFX + BotBridge_CleanToken(symbol);
+      string claimKey = BRIDGE_GV_SYM_CLAIM_PFX + BotBridge_MakeClaimTag(magic, BotBridge_CleanToken(symbol));
       GlobalVariableTemp(claimKey);
       GlobalVariableSet(claimKey, (double)(long)TimeLocal());
    }
@@ -827,12 +862,12 @@ bool BotBridge_TryReservePortfolioSlot(const string symbol,
    return(allowed);
 }
 
-void BotBridge_ReleasePortfolioSlot(const string symbol, const bool orderSucceeded)
+void BotBridge_ReleasePortfolioSlot(const ulong magic, const string symbol, const bool orderSucceeded)
 {
    if(!BotBridge_IsLiveRuntime())
       return;
-   if(!orderSucceeded)
-      GlobalVariableDel(BRIDGE_GV_SYM_CLAIM_PFX + BotBridge_CleanToken(symbol));
+   if(!orderSucceeded || BotBridge_HasMagicSymbolActive(magic, symbol))
+      GlobalVariableDel(BRIDGE_GV_SYM_CLAIM_PFX + BotBridge_MakeClaimTag(magic, BotBridge_CleanToken(symbol)));
 }
 
 #endif // __BOT_BRIDGE_MQH__

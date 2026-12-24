@@ -283,7 +283,7 @@ Auto-resolves sibling symbols while preserving broker suffixes (`EURUSDm ↔ GBP
   2. **Spread Guards:** `InpMaxSpread` AND `InpMaxSpreadToSLPct` (`(spread / sl) * 100 <= 12%–15%`).
   3. **Daily Trade & Streak Breakers (`GetDailySymbolStats`):** Restart-safe scan of MT5 deal history since `00:00` server time enforcing `InpMaxTradesPerDay` and `InpMaxConsecLossesDay` (`2`).
   4. **Account Daily Loss Circuit Breaker (`IsDailyLossLimitHit`):** Computes $(\text{realizedToday} + \text{floatingPnL}) / (\text{balance} - \text{realizedToday}) \times 100$; halts all new entries at `<= -InpMaxDailyLossPct` (`-2.0%` Futures, `-2.5%` Forex).
-  5. **Global Cross-EA Portfolio & Symbol Cap (`BotBridge`):** Enforces **`InpMaxGlobalTrades = 4`** total simultaneous active trades (open positions + pending orders across all EAs) and **`InpMaxTradesPerSymbolAll = 1`** active entry per symbol at a time across both `2022` and `Silver Bullet`, coordinated atomically via `BOT_PF_MUTEX` + `BOT_CLAIM_<SYMBOL>` so simultaneous `M5`/`M15` bar closes never race or double-enter.
+  5. **Global Cross-EA Portfolio Cap (`BotBridge`):** Enforces **`InpMaxGlobalTrades = 4`** total simultaneous active trades (open positions + pending orders across all EAs) while leaving per-symbol cross-model stacking unlocked (`InpMaxTradesPerSymbolAll = 0`, so both `2022` and `Silver Bullet` can trigger on the same symbol up to the global cap of `4`), coordinated atomically via `BOT_PF_MUTEX` + `BOT_CLAIM_<MAGIC>_<SYMBOL>` so simultaneous `M5`/`M15` bar closes never race past `4`.
   6. **Futures Prop-Firm Extensions:** Optional `InpDailyProfitLockPct`, `InpNoEntryMinsBeforeFlat` (`60–75` min), and mandatory `InpFlattenBeforeEOD` (`16:45 NY` closes all positions & deletes pending orders).
 
 ---

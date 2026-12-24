@@ -130,7 +130,7 @@ input int                  InpMaxTradesPerDay       = 2;                       /
 input int                  InpMaxConsecLossesDay    = 2;                       // Pause Symbol After N Consecutive Losses Today
 input int                  InpMaxPortfolioPositions = 3;                       // Max Simultaneous Open Positions (This Magic)
 input int                  InpMaxGlobalTrades       = 4;                       // Max Simultaneous Active Trades (All EAs, 0 = Off)
-input int                  InpMaxTradesPerSymbolAll = 1;                       // Max Active Trades Per Symbol (All EAs, 0 = Off)
+input int                  InpMaxTradesPerSymbolAll = 0;                       // Max Active Trades Per Symbol (All EAs, 0 = Off)
 input double               InpMaxDailyLossPct       = 2.5;                     // Account Daily Loss Circuit Breaker (%, 0 = Off)
 input ulong                InpMaxSlippagePoints     = 15;                      // Max Deviation / Slippage (Points)
 input bool                 InpAllowLiveTrading      = false;                   // SAFETY: Allow Real/Live Account Trading
@@ -1013,7 +1013,7 @@ void Submit2022Order(const SICT_Setup &setup, const SICT_LiquidityPool &pools[],
 
    // 6. Atomic Portfolio & Per-Symbol Slot Reservation + Submit Order
    string pfReason = "", pfDetail = "";
-   if(!BotBridge_TryReservePortfolioSlot(_Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
+   if(!BotBridge_TryReservePortfolioSlot(InpMagicNumber, _Symbol, InpMaxTradesPerSymbolAll, InpMaxGlobalTrades, pfReason, pfDetail))
    {
       PrintFormat("[ICT22 CAP] %s: %s", pfReason, pfDetail);
       BotBridge_LogEvent("SETUP_SKIPPED", InpMagicNumber, "ICT_Forex_2022_EA", _Symbol, _Period,
@@ -1035,7 +1035,7 @@ void Submit2022Order(const SICT_Setup &setup, const SICT_LiquidityPool &pools[],
            : g_trade.SellLimit(lots, entryPrice, _Symbol, slPrice, tpPrice, ORDER_TIME_GTC, 0, InpTradeComment);
       if(ok) g_pendingExpiryTime = expiryTime;
    }
-   BotBridge_ReleasePortfolioSlot(_Symbol, ok);
+   BotBridge_ReleasePortfolioSlot(InpMagicNumber, _Symbol, ok);
 
    if(ok)
    {
