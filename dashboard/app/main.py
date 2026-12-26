@@ -30,7 +30,7 @@ async def lifespan(_app: FastAPI):
         await bridge_manager.stop()
 
 
-def get_workspace_client(workspace: Optional[str] = Query(default=None)) -> MT5BridgeClient:
+async def get_workspace_client(workspace: Optional[str] = Query(default=None)):
     try:
         client = bridge_manager.get(workspace)
     except KeyError:
