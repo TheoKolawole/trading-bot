@@ -275,6 +275,12 @@ STRATEGIES = [
 STRATEGY_BY_MAGIC = {s["magic"]: s for s in STRATEGIES}
 
 
+def strategies_for_workspace(workspace_id: str) -> list[dict]:
+    if workspace_id == "apex":
+        return [s for s in STRATEGIES if s.get("family") in ("Apex High-RR", "Manual")]
+    return [s for s in STRATEGIES if s.get("family") != "Apex High-RR"]
+
+
 def strategy_label(magic: int) -> str:
     if magic in STRATEGY_BY_MAGIC:
         return STRATEGY_BY_MAGIC[magic]["label"]

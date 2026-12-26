@@ -17,6 +17,7 @@ from . import config
 logger = logging.getLogger("trading_dashboard.db")
 _LOCK = threading.RLock()
 _CURRENT_DB_PATH: ContextVar[Path] = ContextVar("trading_dashboard_db_path", default=config.DB_PATH)
+_CURRENT_WS_ID: ContextVar[str] = ContextVar("trading_dashboard_ws_id", default=config.DEFAULT_WORKSPACE_ID)
 _CONNS: dict[Path, sqlite3.Connection] = {}
 
 
@@ -31,11 +32,14 @@ def _connect(db_path: Path) -> sqlite3.Connection:
 
 
 @contextmanager
-def use_db(db_path: Path) -> Iterator[None]:
+def use_db(db_path: Path, workspace_id: Optional[str] = None) -> Iterator[None]:
     tok = _CURRENT_DB_PATH.set(db_path)
+    ws_tok = _CURRENT_WS_ID.set(workspace_id) if workspace_id is not None else None
     try:
         yield
     finally:
+        if ws_tok is not None:
+            _CURRENT_WS_ID.reset(ws_tok)
         _CURRENT_DB_PATH.reset(tok)
 
 
@@ -867,9 +871,9 @@ def compute_analytics(days: int = 365, magic: Optional[int] = None, symbol: Opti
     spreads = [t["spread_pips"] for t in trades_asc if t["spread_pips"] is not None]
     durations = [t["duration_sec"] for t in trades_asc if t["duration_sec"] > 0]
 
-    # Breakdown by Strategy
+    # Breakdown by Strategy (scoped to active workspace, while keeping any traded magics)
     by_strat: dict[int, dict] = {}
-    for s in config.STRATEGIES:
+    for s in config.strategies_for_workspace(_CURRENT_WS_ID.get()):
         by_strat[s["magic"]] = {
             "magic": s["magic"],
             "label": s["label"],

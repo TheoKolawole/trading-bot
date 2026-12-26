@@ -35,7 +35,7 @@ async def get_workspace_client(workspace: Optional[str] = Query(default=None)):
         client = bridge_manager.get(workspace)
     except KeyError:
         raise HTTPException(status_code=404, detail=f"Unknown portfolio workspace: {workspace}")
-    with db.use_db(client.ws_cfg.db_path):
+    with db.use_db(client.ws_cfg.db_path, client.ws_cfg.id):
         yield client
 
 
@@ -64,6 +64,8 @@ async def security_headers_middleware(request: Request, call_next):
         "connect-src 'self' ws: wss:; "
         "frame-ancestors 'none'"
     )
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-store, max-age=0"
     return resp
 
 
@@ -191,7 +193,7 @@ async def api_overview(
         "analytics": analytics,
         "equity_curve": equity_curve,
         "recent_trades": recent_trades,
-        "strategies": config.STRATEGIES,
+        "strategies": config.strategies_for_workspace(client.ws_cfg.id),
     }
 
 
@@ -225,9 +227,10 @@ async def api_eas(
     analytics = db.compute_analytics(days=365)
     perf_map = {r["magic"]: r for r in analytics["by_strategy"]}
 
+    ws_strategies = config.strategies_for_workspace(client.ws_cfg.id)
     eas_out = []
-    known_magics = {int(s["magic"]) for s in config.STRATEGIES}
-    for s in config.STRATEGIES:
+    known_magics = {int(s["magic"]) for s in ws_strategies}
+    for s in ws_strategies:
         m = s["magic"]
         m_hbs = [h for h in hbs if int(h.get("magic") or 0) == m]
         m_pos = [p for p in positions if int(p.get("magic") or 0) == m]
