@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import auth, config, db
-from .bridge import bridge
+from .bridge import MT5BridgeClient, bridge_manager
 
 logging.basicConfig(
     level=logging.INFO,
@@ -22,12 +22,28 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    db.get_db()
-    bridge.start()
+    db.init_all_dbs()
+    bridge_manager.start()
     try:
         yield
     finally:
-        await bridge.stop()
+        await bridge_manager.stop()
+
+
+def get_workspace_client(workspace: Optional[str] = Query(default=None)) -> MT5BridgeClient:
+    try:
+        client = bridge_manager.get(workspace)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Unknown portfolio workspace: {workspace}")
+    with db.use_db(client.ws_cfg.db_path):
+        yield client
+
+
+def _workspace_list_payload() -> list[dict]:
+    return [
+        {"id": w.id, "label": w.label, "description": w.description}
+        for w in config.WORKSPACES
+    ]
 
 
 app = FastAPI(title="Trading Bot Command Center", version="1.0.0", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -144,17 +160,33 @@ async def auth_me(sess: dict = Depends(auth.require_auth)):
         "authenticated": True,
         "username": sess["u"],
         "allow_live_trading": config.DASHBOARD_ALLOW_LIVE_TRADING,
+        "default_workspace": config.DEFAULT_WORKSPACE_ID,
+        "workspaces": _workspace_list_payload(),
+    }
+
+
+@app.get("/api/workspaces")
+async def api_workspaces(_sess: dict = Depends(auth.require_auth)):
+    return {
+        "default_workspace": config.DEFAULT_WORKSPACE_ID,
+        "workspaces": _workspace_list_payload(),
     }
 
 
 # --- Overview, EAs & Analytics
 @app.get("/api/overview")
-async def api_overview(days: int = Query(default=90, ge=1, le=3650), _sess: dict = Depends(auth.require_auth)):
-    state = bridge.read_state_now()
+async def api_overview(
+    days: int = Query(default=90, ge=1, le=3650),
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    _sess: dict = Depends(auth.require_auth),
+):
+    state = client.read_state_now()
     analytics = db.compute_analytics(days=days)
     equity_curve = db.get_equity_curve(days=days)
     recent_trades = db.get_trades(days=days, limit=50)
     return {
+        "workspace": client.ws_cfg.id,
+        "workspace_label": client.ws_cfg.label,
         "state": state,
         "analytics": analytics,
         "equity_curve": equity_curve,
@@ -168,9 +200,11 @@ async def api_analytics(
     days: int = Query(default=365, ge=1, le=3650),
     magic: Optional[int] = Query(default=None),
     symbol: Optional[str] = Query(default=None),
+    client: MT5BridgeClient = Depends(get_workspace_client),
     _sess: dict = Depends(auth.require_auth),
 ):
     return {
+        "workspace": client.ws_cfg.id,
         "analytics": db.compute_analytics(days=days, magic=magic, symbol=symbol),
         "trades": db.get_trades(magic=magic, symbol=symbol, days=days, limit=250),
         "equity_curve": db.get_equity_curve(days=days),
@@ -178,8 +212,11 @@ async def api_analytics(
 
 
 @app.get("/api/eas")
-async def api_eas(_sess: dict = Depends(auth.require_auth)):
-    state = bridge.read_state_now()
+async def api_eas(
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    _sess: dict = Depends(auth.require_auth),
+):
+    state = client.read_state_now()
     controls = state.get("controls") or {}
     global_paused = bool(controls.get("global_paused"))
     paused_map = controls.get("paused_magics") or {}
@@ -234,7 +271,15 @@ async def api_eas(_sess: dict = Depends(auth.require_auth)):
                 "stats": perf_map.get(m, {}),
             }
         )
+    prefer_apex = client.ws_cfg.id == "apex"
+    eas_out.sort(
+        key=lambda e: (
+            0 if (e.get("online_charts", 0) > 0 or len(e.get("instances") or []) > 0) else 1,
+            0 if (prefer_apex and e.get("family") == "Apex High-RR") or (not prefer_apex and str(e.get("family", "")).startswith("ICT")) else 1,
+        )
+    )
     return {
+        "workspace": client.ws_cfg.id,
         "global_paused": global_paused,
         "bridge_online": state.get("bridge_online", False),
         "eas": eas_out,
@@ -243,9 +288,14 @@ async def api_eas(_sess: dict = Depends(auth.require_auth)):
 
 # --- EA Pause / Resume Controls
 @app.post("/api/eas/{magic}/pause", dependencies=[Depends(auth.require_csrf)])
-async def pause_ea(magic: int, request: Request, sess: dict = Depends(auth.require_auth)):
+async def pause_ea(
+    magic: int,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
-    res = await bridge.send_command("PAUSE_EA", {"magic": magic})
+    res = await client.send_command("PAUSE_EA", {"magic": magic})
     db.log_audit(sess["u"], ip, "PAUSE_EA", bool(res.get("ok")), str(res.get("message")), {"magic": magic})
     if not res.get("ok"):
         raise HTTPException(status_code=502, detail=res.get("message", "Bridge error"))
@@ -253,9 +303,14 @@ async def pause_ea(magic: int, request: Request, sess: dict = Depends(auth.requi
 
 
 @app.post("/api/eas/{magic}/resume", dependencies=[Depends(auth.require_csrf)])
-async def resume_ea(magic: int, request: Request, sess: dict = Depends(auth.require_auth)):
+async def resume_ea(
+    magic: int,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
-    res = await bridge.send_command("RESUME_EA", {"magic": magic})
+    res = await client.send_command("RESUME_EA", {"magic": magic})
     db.log_audit(sess["u"], ip, "RESUME_EA", bool(res.get("ok")), str(res.get("message")), {"magic": magic})
     if not res.get("ok"):
         raise HTTPException(status_code=502, detail=res.get("message", "Bridge error"))
@@ -263,9 +318,13 @@ async def resume_ea(magic: int, request: Request, sess: dict = Depends(auth.requ
 
 
 @app.post("/api/eas/pause-all", dependencies=[Depends(auth.require_csrf)])
-async def pause_all(request: Request, sess: dict = Depends(auth.require_auth)):
+async def pause_all(
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
-    res = await bridge.send_command("PAUSE_ALL", {})
+    res = await client.send_command("PAUSE_ALL", {})
     db.log_audit(sess["u"], ip, "PAUSE_ALL", bool(res.get("ok")), str(res.get("message")))
     if not res.get("ok"):
         raise HTTPException(status_code=502, detail=res.get("message", "Bridge error"))
@@ -273,9 +332,13 @@ async def pause_all(request: Request, sess: dict = Depends(auth.require_auth)):
 
 
 @app.post("/api/eas/resume-all", dependencies=[Depends(auth.require_csrf)])
-async def resume_all(request: Request, sess: dict = Depends(auth.require_auth)):
+async def resume_all(
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
-    res = await bridge.send_command("RESUME_ALL", {})
+    res = await client.send_command("RESUME_ALL", {})
     db.log_audit(sess["u"], ip, "RESUME_ALL", bool(res.get("ok")), str(res.get("message")))
     if not res.get("ok"):
         raise HTTPException(status_code=502, detail=res.get("message", "Bridge error"))
@@ -284,12 +347,17 @@ async def resume_all(request: Request, sess: dict = Depends(auth.require_auth)):
 
 # --- Trade Execution & Position Management
 @app.post("/api/trade/place", dependencies=[Depends(auth.require_csrf)])
-async def place_trade(body: PlaceTradeRequest, request: Request, sess: dict = Depends(auth.require_auth)):
+async def place_trade(
+    body: PlaceTradeRequest,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
-    state = bridge.read_state_now()
+    state = client.read_state_now()
     _enforce_live_safety_or_403(state, "PLACE_TRADE", sess["u"], ip)
 
-    res = await bridge.send_command("PLACE_TRADE", body.model_dump())
+    res = await client.send_command("PLACE_TRADE", body.model_dump())
     db.log_audit(sess["u"], ip, "PLACE_TRADE", bool(res.get("ok")), str(res.get("message")), body.model_dump())
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("message", "Trade failed"))
@@ -298,13 +366,17 @@ async def place_trade(body: PlaceTradeRequest, request: Request, sess: dict = De
 
 @app.post("/api/positions/{ticket}/close", dependencies=[Depends(auth.require_csrf)])
 async def close_position(
-    ticket: int, body: ClosePositionRequest, request: Request, sess: dict = Depends(auth.require_auth)
+    ticket: int,
+    body: ClosePositionRequest,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
 ):
     ip = auth.get_client_ip(request)
-    state = bridge.read_state_now()
+    state = client.read_state_now()
     _enforce_live_safety_or_403(state, "CLOSE_POSITION", sess["u"], ip)
 
-    res = await bridge.send_command("CLOSE_POSITION", {"ticket": ticket, "close_pct": body.close_pct})
+    res = await client.send_command("CLOSE_POSITION", {"ticket": ticket, "close_pct": body.close_pct})
     db.log_audit(
         sess["u"], ip, "CLOSE_POSITION", bool(res.get("ok")), str(res.get("message")),
         {"ticket": ticket, "close_pct": body.close_pct},
@@ -316,10 +388,14 @@ async def close_position(
 
 @app.post("/api/positions/{ticket}/modify", dependencies=[Depends(auth.require_csrf)])
 async def modify_position(
-    ticket: int, body: ModifyPositionRequest, request: Request, sess: dict = Depends(auth.require_auth)
+    ticket: int,
+    body: ModifyPositionRequest,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
 ):
     ip = auth.get_client_ip(request)
-    state = bridge.read_state_now()
+    state = client.read_state_now()
     _enforce_live_safety_or_403(state, "MODIFY_POSITION", sess["u"], ip)
 
     params = {"ticket": ticket}
@@ -327,7 +403,7 @@ async def modify_position(
         params["sl"] = body.sl
     if body.tp is not None:
         params["tp"] = body.tp
-    res = await bridge.send_command("MODIFY_POSITION", params)
+    res = await client.send_command("MODIFY_POSITION", params)
     db.log_audit(sess["u"], ip, "MODIFY_POSITION", bool(res.get("ok")), str(res.get("message")), params)
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("message", "Modify failed"))
@@ -335,12 +411,18 @@ async def modify_position(
 
 
 @app.post("/api/positions/{ticket}/be", dependencies=[Depends(auth.require_csrf)])
-async def move_be(ticket: int, body: MoveBERequest, request: Request, sess: dict = Depends(auth.require_auth)):
+async def move_be(
+    ticket: int,
+    body: MoveBERequest,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
-    state = bridge.read_state_now()
+    state = client.read_state_now()
     _enforce_live_safety_or_403(state, "MOVE_BE", sess["u"], ip)
 
-    res = await bridge.send_command("MOVE_BE", {"ticket": ticket, "lock_pips": body.lock_pips})
+    res = await client.send_command("MOVE_BE", {"ticket": ticket, "lock_pips": body.lock_pips})
     db.log_audit(
         sess["u"], ip, "MOVE_BE", bool(res.get("ok")), str(res.get("message")),
         {"ticket": ticket, "lock_pips": body.lock_pips},
@@ -351,12 +433,17 @@ async def move_be(ticket: int, body: MoveBERequest, request: Request, sess: dict
 
 
 @app.post("/api/orders/{ticket}/cancel", dependencies=[Depends(auth.require_csrf)])
-async def cancel_order(ticket: int, request: Request, sess: dict = Depends(auth.require_auth)):
+async def cancel_order(
+    ticket: int,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
-    state = bridge.read_state_now()
+    state = client.read_state_now()
     _enforce_live_safety_or_403(state, "CANCEL_ORDER", sess["u"], ip)
 
-    res = await bridge.send_command("CANCEL_ORDER", {"ticket": ticket})
+    res = await client.send_command("CANCEL_ORDER", {"ticket": ticket})
     db.log_audit(sess["u"], ip, "CANCEL_ORDER", bool(res.get("ok")), str(res.get("message")), {"ticket": ticket})
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("message", "Cancel failed"))
@@ -364,14 +451,19 @@ async def cancel_order(ticket: int, request: Request, sess: dict = Depends(auth.
 
 
 @app.post("/api/emergency/flatten", dependencies=[Depends(auth.require_csrf)])
-async def emergency_flatten(body: FlattenRequest, request: Request, sess: dict = Depends(auth.require_auth)):
+async def emergency_flatten(
+    body: FlattenRequest,
+    request: Request,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    sess: dict = Depends(auth.require_auth),
+):
     ip = auth.get_client_ip(request)
     if body.confirm.strip().upper() != "FLATTEN":
         raise HTTPException(status_code=400, detail="Type FLATTEN to confirm emergency close.")
-    state = bridge.read_state_now()
+    state = client.read_state_now()
     _enforce_live_safety_or_403(state, "FLATTEN_ALL", sess["u"], ip)
 
-    res = await bridge.send_command("FLATTEN_ALL", {"magic": body.magic}, timeout_sec=12.0)
+    res = await client.send_command("FLATTEN_ALL", {"magic": body.magic}, timeout_sec=12.0)
     db.log_audit(sess["u"], ip, "FLATTEN_ALL", bool(res.get("ok")), str(res.get("message")), {"magic": body.magic})
     if not res.get("ok"):
         raise HTTPException(status_code=502, detail=res.get("message", "Flatten failed"))
@@ -390,6 +482,7 @@ async def api_logs(
     search: Optional[str] = Query(default=None),
     days: int = Query(default=0, ge=0, le=3650),
     limit: int = Query(default=200, ge=1, le=1000),
+    _client: MT5BridgeClient = Depends(get_workspace_client),
     _sess: dict = Depends(auth.require_auth),
 ):
     sev = severity or level
@@ -414,18 +507,26 @@ async def api_mt5_logs(
     filename: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
     lines: int = Query(default=200, ge=10, le=1000),
+    client: MT5BridgeClient = Depends(get_workspace_client),
     _sess: dict = Depends(auth.require_auth),
 ):
-    return bridge.read_mt5_logs(source=source, filename=filename, lines=lines, search=search)
+    return client.read_mt5_logs(source=source, filename=filename, lines=lines, search=search)
 
 
 @app.get("/api/telemetry/health")
-async def api_telemetry_health(_sess: dict = Depends(auth.require_auth)):
-    return bridge.get_telemetry_health()
+async def api_telemetry_health(
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    _sess: dict = Depends(auth.require_auth),
+):
+    return client.get_telemetry_health()
 
 
 @app.get("/api/audit")
-async def api_audit(limit: int = Query(default=100, ge=1, le=500), _sess: dict = Depends(auth.require_auth)):
+async def api_audit(
+    limit: int = Query(default=100, ge=1, le=500),
+    _client: MT5BridgeClient = Depends(get_workspace_client),
+    _sess: dict = Depends(auth.require_auth),
+):
     return {"audit": db.get_audit_logs(limit=limit)}
 
 
@@ -434,6 +535,7 @@ async def export_trades_csv(
     days: int = Query(default=365, ge=1, le=3650),
     magic: Optional[int] = Query(default=None),
     symbol: Optional[str] = Query(default=None),
+    _client: MT5BridgeClient = Depends(get_workspace_client),
     _sess: dict = Depends(auth.require_auth),
 ):
     csv_text = db.export_trades_csv(days=days, magic=magic, symbol=symbol)
@@ -449,6 +551,7 @@ async def export_dataset_jsonl(
     days: int = Query(default=365, ge=1, le=3650),
     magic: Optional[int] = Query(default=None),
     symbol: Optional[str] = Query(default=None),
+    _client: MT5BridgeClient = Depends(get_workspace_client),
     _sess: dict = Depends(auth.require_auth),
 ):
     jsonl_text = db.export_ml_dataset_jsonl(days=days, magic=magic, symbol=symbol)
@@ -468,6 +571,7 @@ async def export_logs_json(
     symbol: Optional[str] = Query(default=None),
     days: int = Query(default=0, ge=0, le=3650),
     limit: int = Query(default=2000, ge=1, le=10000),
+    _client: MT5BridgeClient = Depends(get_workspace_client),
     _sess: dict = Depends(auth.require_auth),
 ):
     sev = severity or level
@@ -485,11 +589,17 @@ async def ws_live(ws: WebSocket):
     if not sess:
         await ws.close(code=4401)
         return
+    workspace_id = ws.query_params.get("workspace")
+    try:
+        client = bridge_manager.get(workspace_id)
+    except KeyError:
+        await ws.close(code=4404)
+        return
     await ws.accept()
-    bridge.register_ws(ws)
+    client.register_ws(ws)
     try:
         # Send immediate initial snapshot
-        await ws.send_json({"type": "state", "data": bridge.read_state_now()})
+        await ws.send_json({"type": "state", "data": client.read_state_now()})
         while True:
             # Keepalive / ignore pings
             await ws.receive_text()
@@ -498,7 +608,7 @@ async def ws_live(ws: WebSocket):
     except Exception:
         pass
     finally:
-        bridge.unregister_ws(ws)
+        client.unregister_ws(ws)
 
 
 # --- Static SPA Frontend

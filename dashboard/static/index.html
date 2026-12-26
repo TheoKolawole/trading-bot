@@ -43,6 +43,7 @@
           <strong>MT5 Command Center</strong>
           <span id="accountMeta" class="muted mono">Connecting to MT5 bridge...</span>
         </div>
+        <div id="workspacePills" class="ws-pills hidden" role="tablist" aria-label="Portfolio Workspace"></div>
       </div>
       <div class="topbar-right">
         <span id="modeBadge" class="badge badge-demo">DEMO</span>
@@ -200,7 +201,7 @@
             <div class="card">
               <div class="card-head">
                 <h3>Recent Closed Trades</h3>
-                <a class="btn btn-ghost btn-sm" href="api/trades/export.csv">Export CSV</a>
+                <a id="overviewExportCsvBtn" class="btn btn-ghost btn-sm" href="api/trades/export.csv">Export CSV</a>
               </div>
               <div class="table-wrap">
                 <table class="data-table">

@@ -5,7 +5,7 @@ import os
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import WebSocket
 
@@ -15,9 +15,10 @@ logger = logging.getLogger("trading_dashboard.bridge")
 
 
 class MT5BridgeClient:
-    """Async manager for FILE_COMMON trading_bridge state, history, events & commands."""
+    """Async manager for one MT5 FILE_COMMON trading_bridge workspace."""
 
-    def __init__(self) -> None:
+    def __init__(self, ws_cfg: Optional[config.WorkspaceConfig] = None) -> None:
+        self.ws_cfg = ws_cfg or config.WORKSPACES[0]
         self.latest_state: dict[str, Any] = {}
         self.latest_heartbeats: list[dict[str, Any]] = []
         self._last_history_mtime: float = 0.0
@@ -31,12 +32,24 @@ class MT5BridgeClient:
         self.last_event_ingested_ts: int = 0
         self.last_history_sync_ts: int = 0
 
+    @property
+    def bridge_dir(self) -> Path:
+        return self.ws_cfg.bridge_dir
+
+    @property
+    def mt5_logs_dir(self) -> Path:
+        return self.ws_cfg.mt5_logs_dir
+
+    @property
+    def mql5_logs_dir(self) -> Path:
+        return self.ws_cfg.mql5_logs_dir
+
     def ensure_dirs(self) -> None:
         for sub in ("commands", "acks", "events", "heartbeats"):
             try:
-                (config.BRIDGE_DIR / sub).mkdir(parents=True, exist_ok=True)
+                (self.bridge_dir / sub).mkdir(parents=True, exist_ok=True)
             except Exception as exc:
-                logger.warning("Could not ensure bridge subdir %s: %s", sub, exc)
+                logger.warning("[%s] Could not ensure bridge subdir %s: %s", self.ws_cfg.id, sub, exc)
 
     def _read_json_safe(self, path: Path) -> Any:
         try:
@@ -48,11 +61,11 @@ class MT5BridgeClient:
             return json.loads(raw)
         except Exception as exc:
             self.state_read_errors += 1
-            logger.debug("Transient JSON read error on %s: %s", path.name, exc)
+            logger.debug("[%s] Transient JSON read error on %s: %s", self.ws_cfg.id, path.name, exc)
             return None
 
     def read_state_now(self) -> dict[str, Any]:
-        data = self._read_json_safe(config.BRIDGE_DIR / "state.json")
+        data = self._read_json_safe(self.bridge_dir / "state.json")
         if isinstance(data, dict):
             self.latest_state = data
         now = int(time.time())
@@ -61,13 +74,15 @@ class MT5BridgeClient:
         online = age <= 15
         return {
             **self.latest_state,
+            "workspace": self.ws_cfg.id,
+            "workspace_label": self.ws_cfg.label,
             "bridge_online": online,
             "bridge_age_sec": age if ts_ep > 0 else None,
             "heartbeats": self.read_heartbeats_now(),
         }
 
     def read_heartbeats_now(self) -> list[dict[str, Any]]:
-        hb_dir = config.BRIDGE_DIR / "heartbeats"
+        hb_dir = self.bridge_dir / "heartbeats"
         out: list[dict[str, Any]] = []
         now = int(time.time())
         if hb_dir.exists():
@@ -83,7 +98,7 @@ class MT5BridgeClient:
         return out
 
     def sync_history_if_updated(self) -> None:
-        hpath = config.BRIDGE_DIR / "history.json"
+        hpath = self.bridge_dir / "history.json"
         if not hpath.exists():
             return
         try:
@@ -92,57 +107,59 @@ class MT5BridgeClient:
                 return
             data = self._read_json_safe(hpath)
             if isinstance(data, dict) and isinstance(data.get("trades"), list):
-                n = db.upsert_history_trades(data["trades"])
+                with db.use_db(self.ws_cfg.db_path):
+                    n = db.upsert_history_trades(data["trades"])
                 self._last_history_mtime = mtime
                 self.last_history_sync_ts = int(time.time())
-                logger.info("Synced %d closed trades from history.json", n)
+                logger.info("[%s] Synced %d closed trades from history.json", self.ws_cfg.id, n)
         except Exception as exc:
-            logger.warning("Failed syncing history.json: %s", exc)
+            logger.warning("[%s] Failed syncing history.json: %s", self.ws_cfg.id, exc)
 
     def tail_event_logs(self) -> int:
-        ev_dir = config.BRIDGE_DIR / "events"
+        ev_dir = self.bridge_dir / "events"
         if not ev_dir.exists():
             return 0
         ingested = 0
-        for p in sorted(ev_dir.glob("events_*.jsonl"))[-14:]:
-            try:
-                size = p.stat().st_size
-                offset = db.get_file_offset(p.name)
-                if size < offset:
-                    offset = 0
-                if size == offset:
-                    continue
-                with p.open("rb") as fh:
-                    fh.seek(offset)
-                    chunk = fh.read()
-                last_nl = chunk.rfind(b"\n")
-                if last_nl < 0:
-                    continue
-                complete = chunk[: last_nl + 1]
-                actual_offset = offset + len(complete)
-                for raw_line in complete.splitlines():
-                    line = raw_line.decode("utf-8", errors="ignore").strip()
-                    if not line:
+        with db.use_db(self.ws_cfg.db_path):
+            for p in sorted(ev_dir.glob("events_*.jsonl"))[-14:]:
+                try:
+                    size = p.stat().st_size
+                    offset = db.get_file_offset(p.name)
+                    if size < offset:
+                        offset = 0
+                    if size == offset:
                         continue
-                    try:
-                        rec = json.loads(line)
-                        if isinstance(rec, dict):
-                            db.ingest_event_record(rec)
-                            ingested += 1
-                            self.events_ingested_total += 1
-                            self.last_event_ingested_ts = int(time.time())
-                    except Exception as exc:
-                        self.event_parse_errors += 1
-                        logger.warning("Malformed JSONL event in %s: %s | line=%s", p.name, exc, line[:160])
+                    with p.open("rb") as fh:
+                        fh.seek(offset)
+                        chunk = fh.read()
+                    last_nl = chunk.rfind(b"\n")
+                    if last_nl < 0:
                         continue
-                db.set_file_offset(p.name, actual_offset)
-            except Exception as exc:
-                logger.warning("Error tailing event log %s: %s", p.name, exc)
-                continue
+                    complete = chunk[: last_nl + 1]
+                    actual_offset = offset + len(complete)
+                    for raw_line in complete.splitlines():
+                        line = raw_line.decode("utf-8", errors="ignore").strip()
+                        if not line:
+                            continue
+                        try:
+                            rec = json.loads(line)
+                            if isinstance(rec, dict):
+                                db.ingest_event_record(rec)
+                                ingested += 1
+                                self.events_ingested_total += 1
+                                self.last_event_ingested_ts = int(time.time())
+                        except Exception as exc:
+                            self.event_parse_errors += 1
+                            logger.warning("[%s] Malformed JSONL event in %s: %s | line=%s", self.ws_cfg.id, p.name, exc, line[:160])
+                            continue
+                    db.set_file_offset(p.name, actual_offset)
+                except Exception as exc:
+                    logger.warning("[%s] Error tailing event log %s: %s", self.ws_cfg.id, p.name, exc)
+                    continue
         return ingested
 
     def _mt5_log_dir_for(self, source: str) -> Path:
-        return config.MQL5_LOGS_DIR if source == "experts" else config.MT5_LOGS_DIR
+        return self.mql5_logs_dir if source == "experts" else self.mt5_logs_dir
 
     def _decode_mt5_log(self, raw: bytes) -> str:
         """MT5 under Wine writes UTF-16LE (with or without BOM) or UTF-8 logs."""
@@ -221,10 +238,14 @@ class MT5BridgeClient:
 
     def get_telemetry_health(self) -> dict[str, Any]:
         state = self.read_state_now()
-        ev_dir = config.BRIDGE_DIR / "events"
+        ev_dir = self.bridge_dir / "events"
         ev_files = sorted(ev_dir.glob("events_*.jsonl")) if ev_dir.exists() else []
         total_ev_kb = round(sum(p.stat().st_size for p in ev_files) / 1024.0, 1) if ev_files else 0.0
+        with db.use_db(self.ws_cfg.db_path):
+            db_stats = db.get_db_stats()
         return {
+            "workspace": self.ws_cfg.id,
+            "workspace_label": self.ws_cfg.label,
             "bridge_online": state.get("bridge_online", False),
             "bridge_age_sec": state.get("bridge_age_sec"),
             "bridge_version": state.get("bridge_version", "unknown"),
@@ -237,9 +258,9 @@ class MT5BridgeClient:
             "state_read_errors": self.state_read_errors,
             "last_event_ingested_ts": self.last_event_ingested_ts,
             "last_history_sync_ts": self.last_history_sync_ts,
-            "mt5_logs_available": config.MT5_LOGS_DIR.exists(),
-            "mql5_logs_available": config.MQL5_LOGS_DIR.exists(),
-            "db": db.get_db_stats(),
+            "mt5_logs_available": self.mt5_logs_dir.exists(),
+            "mql5_logs_available": self.mql5_logs_dir.exists(),
+            "db": db_stats,
         }
 
     async def send_command(self, action: str, params: dict[str, Any], timeout_sec: float = 8.0) -> dict[str, Any]:
@@ -252,8 +273,8 @@ class MT5BridgeClient:
             sv = str(v).replace("\r", " ").replace("\n", " ")
             lines.append(f"{k}={sv}")
 
-        cmd_dir = config.BRIDGE_DIR / "commands"
-        ack_path = config.BRIDGE_DIR / "acks" / f"ack_{cmd_id}.json"
+        cmd_dir = self.bridge_dir / "commands"
+        ack_path = self.bridge_dir / "acks" / f"ack_{cmd_id}.json"
         tmp_path = cmd_dir / f"cmd_{cmd_id}.tmp"
         dst_path = cmd_dir / f"cmd_{cmd_id}.txt"
 
@@ -312,25 +333,26 @@ class MT5BridgeClient:
                 self.sync_history_if_updated()
                 self.tail_event_logs()
 
-                acc = state.get("account")
-                if state.get("bridge_online") and isinstance(acc, dict) and acc.get("balance", 0) > 0:
-                    db.record_equity_snapshot(
-                        int(state.get("ts_epoch") or time.time()),
-                        str(state.get("ts_utc") or ""),
-                        float(acc.get("balance") or 0.0),
-                        float(acc.get("equity") or 0.0),
-                        float(acc.get("profit") or 0.0),
-                        len(state.get("positions") or []),
-                    )
+                with db.use_db(self.ws_cfg.db_path):
+                    acc = state.get("account")
+                    if state.get("bridge_online") and isinstance(acc, dict) and acc.get("balance", 0) > 0:
+                        db.record_equity_snapshot(
+                            int(state.get("ts_epoch") or time.time()),
+                            str(state.get("ts_utc") or ""),
+                            float(acc.get("balance") or 0.0),
+                            float(acc.get("equity") or 0.0),
+                            float(acc.get("profit") or 0.0),
+                            len(state.get("positions") or []),
+                        )
 
-                now = time.time()
-                if now - self._last_prune_ts >= 21600:  # Every 6 hours
-                    self._last_prune_ts = now
-                    db.prune_old_records()
+                    now = time.time()
+                    if now - self._last_prune_ts >= 21600:  # Every 6 hours
+                        self._last_prune_ts = now
+                        db.prune_old_records()
 
                 await self.broadcast_state(state)
             except Exception as exc:
-                logger.exception("Unhandled error in MT5BridgeClient poll loop: %s", exc)
+                logger.exception("[%s] Unhandled error in MT5BridgeClient poll loop: %s", self.ws_cfg.id, exc)
             await asyncio.sleep(1.0)
 
     def start(self) -> None:
@@ -346,4 +368,28 @@ class MT5BridgeClient:
                 pass
 
 
-bridge = MT5BridgeClient()
+class MT5BridgeManager:
+    """Manages one MT5BridgeClient per configured portfolio workspace."""
+
+    def __init__(self, workspaces: Optional[list[config.WorkspaceConfig]] = None) -> None:
+        cfgs = workspaces or config.WORKSPACES
+        self._clients: dict[str, MT5BridgeClient] = {w.id: MT5BridgeClient(w) for w in cfgs}
+        self.default_id: str = cfgs[0].id
+
+    def get(self, workspace_id: Optional[str] = None) -> MT5BridgeClient:
+        key = workspace_id or self.default_id
+        if key not in self._clients:
+            raise KeyError(f"Unknown workspace: {key}")
+        return self._clients[key]
+
+    def start(self) -> None:
+        for client in self._clients.values():
+            client.start()
+
+    async def stop(self) -> None:
+        for client in self._clients.values():
+            await client.stop()
+
+
+bridge_manager = MT5BridgeManager()
+bridge = bridge_manager.get()

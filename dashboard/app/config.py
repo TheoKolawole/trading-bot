@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+import json
 import os
 from pathlib import Path
 
@@ -21,6 +23,76 @@ MT5_EXPERTS_LOGS_DIR = Path(
 )
 MQL5_LOGS_DIR = MT5_EXPERTS_LOGS_DIR
 DB_PATH = Path(os.getenv("DB_PATH", "/data/trading_dashboard.db"))
+
+
+@dataclass(frozen=True)
+class WorkspaceConfig:
+    id: str
+    label: str
+    description: str
+    bridge_dir: Path
+    mt5_logs_dir: Path
+    mql5_logs_dir: Path
+    db_path: Path
+
+
+def load_workspaces() -> list[WorkspaceConfig]:
+    raw_json = os.getenv("DASHBOARD_WORKSPACES_JSON", "").strip()
+    if raw_json:
+        items = json.loads(raw_json)
+        out: list[WorkspaceConfig] = []
+        for idx, item in enumerate(items):
+            logs_dir = Path(item.get("mt5_logs_dir", str(MT5_LOGS_DIR)))
+            out.append(
+                WorkspaceConfig(
+                    id=str(item["id"]),
+                    label=str(item["label"]),
+                    description=str(item.get("description", "")),
+                    bridge_dir=Path(item["bridge_dir"]),
+                    mt5_logs_dir=logs_dir,
+                    mql5_logs_dir=Path(item.get("mql5_logs_dir", str(logs_dir.parent / "MQL5" / "Logs"))),
+                    db_path=Path(item.get("db_path", str(DB_PATH.parent / f"trading_dashboard_{item['id']}.db"))),
+                )
+            )
+        if out:
+            return out
+
+    workspaces = [
+        WorkspaceConfig(
+            id=os.getenv("DASHBOARD_PRIMARY_ID", "ict"),
+            label=os.getenv("DASHBOARD_PRIMARY_LABEL", "ICT Suite"),
+            description=os.getenv("DASHBOARD_PRIMARY_DESC", "ICT Forex & Futures Killzones / Silver Bullet"),
+            bridge_dir=BRIDGE_DIR,
+            mt5_logs_dir=MT5_LOGS_DIR,
+            mql5_logs_dir=MT5_EXPERTS_LOGS_DIR,
+            db_path=DB_PATH,
+        )
+    ]
+
+    apex_root = Path(os.getenv("APEX_MT5_ROOT", "/mt5_config_apex"))
+    apex_bridge = os.getenv("APEX_BRIDGE_DIR", "").strip()
+    if apex_bridge or apex_root.exists():
+        bdir = Path(apex_bridge) if apex_bridge else (apex_root / ".wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files/trading_bridge")
+        tlogs = Path(os.getenv("APEX_MT5_LOGS_DIR", str(apex_root / ".wine/drive_c/Program Files/MetaTrader 5/logs")))
+        xlogs = Path(os.getenv("APEX_MQL5_LOGS_DIR", str(apex_root / ".wine/drive_c/Program Files/MetaTrader 5/MQL5/Logs")))
+        adb = Path(os.getenv("APEX_DB_PATH", str(DB_PATH.parent / "trading_dashboard_apex.db")))
+        workspaces.append(
+            WorkspaceConfig(
+                id=os.getenv("DASHBOARD_APEX_ID", "apex"),
+                label=os.getenv("DASHBOARD_APEX_LABEL", "Apex High-RR"),
+                description=os.getenv("DASHBOARD_APEX_DESC", "Multi-Regime Asymmetric 2.2R-2.4R Portfolio"),
+                bridge_dir=bdir,
+                mt5_logs_dir=tlogs,
+                mql5_logs_dir=xlogs,
+                db_path=adb,
+            )
+        )
+    return workspaces
+
+
+WORKSPACES: list[WorkspaceConfig] = load_workspaces()
+WORKSPACES_BY_ID: dict[str, WorkspaceConfig] = {w.id: w for w in WORKSPACES}
+DEFAULT_WORKSPACE_ID: str = WORKSPACES[0].id
 LOG_RETENTION_DAYS = int(os.getenv("LOG_RETENTION_DAYS", "30"))
 MAX_ACTIVITY_ROWS = int(os.getenv("MAX_ACTIVITY_ROWS", os.getenv("ACTIVITY_LOG_RETENTION_ROWS", "100000")))
 ACTIVITY_LOG_RETENTION_ROWS = MAX_ACTIVITY_ROWS
@@ -121,7 +193,7 @@ STRATEGIES = [
         "magic": 2050247,
         "name": "PortfolioMA_EA",
         "label": "Portfolio MA Top-6 (2.40R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "6-FX H1 20/50/200 EMA Cross + H4/D1 Align (07-19 UTC)",
         "default_tf": "H1",
         "controllable": True,
@@ -130,7 +202,7 @@ STRATEGIES = [
         "magic": 750635,
         "name": "ApexMultiRegime_EA",
         "label": "AMR Gold Rebound (2.30R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "XAUUSDm 18-21 UTC NY-Close WPR<-80 + D1 EMA20>50",
         "default_tf": "H1",
         "controllable": True,
@@ -139,7 +211,7 @@ STRATEGIES = [
         "magic": 740430,
         "name": "PortfolioBreakout_EA",
         "label": "PBRK Gold M30 Squeeze (2.40R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "XAUUSDm 07-17 UTC Keltner+BB Squeeze Breakout",
         "default_tf": "M30",
         "controllable": True,
@@ -148,7 +220,7 @@ STRATEGIES = [
         "magic": 740434,
         "name": "PortfolioMeanRev_EA",
         "label": "PMR GBPUSD H1 Pullback (2.30R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "GBPUSDm H1 Trend EMA Pullback + H4 ADX>=24",
         "default_tf": "H1",
         "controllable": True,
@@ -157,7 +229,7 @@ STRATEGIES = [
         "magic": 740436,
         "name": "PortfolioMeanRev_EA",
         "label": "PMR H1 Sweep Top-4 (2.30R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "4-FX H1 Liquidity Sweep-in-Trend (No EURJPYm)",
         "default_tf": "H1",
         "controllable": True,
@@ -166,7 +238,7 @@ STRATEGIES = [
         "magic": 740435,
         "name": "PortfolioMeanRev_EA",
         "label": "PMR M30 Sweep Top-5 (2.30R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "5-FX M30 Liquidity Sweep-in-Trend (No EURJPYm)",
         "default_tf": "M30",
         "controllable": True,
@@ -175,7 +247,7 @@ STRATEGIES = [
         "magic": 710106,
         "name": "SessionRangeBreakout_EA",
         "label": "SRB USTEC NY Breakout (2.20R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "USTECm M15 Pre-NY Box (08-13 -> 13-19 UTC)",
         "default_tf": "M15",
         "controllable": True,
@@ -184,7 +256,7 @@ STRATEGIES = [
         "magic": 750621,
         "name": "ApexMultiRegime_EA",
         "label": "AMR JP225 D1 RSI2 (2.20R)",
-        "family": "Option B High-RR",
+        "family": "Apex High-RR",
         "regime": "JP225m D1 RSI(2)<10 Pullback in EMA50>200 Uptrend",
         "default_tf": "D1",
         "controllable": True,

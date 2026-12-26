@@ -2,6 +2,8 @@
   "use strict";
 
   const state = {
+    workspace: localStorage.getItem("tbot_workspace") || "ict",
+    workspaces: [],
     live: null,
     overview: null,
     easData: null,
@@ -65,20 +67,87 @@
     if (state.modalResolve) state.modalResolve(true);
   });
 
+  function withWorkspace(url) {
+    if (!state.workspace || url.includes("api/auth/")) return url;
+    const sep = url.includes("?") ? "&" : "?";
+    return `${url}${sep}workspace=${encodeURIComponent(state.workspace)}`;
+  }
+
   async function api(url, opts = {}) {
+    const reqUrl = withWorkspace(url);
     const headers = { "X-Requested-With": "TradingDashboard", ...(opts.headers || {}) };
     if (opts.body && typeof opts.body !== "string") {
       headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(opts.body);
     }
-    const res = await fetch(url, { credentials: "same-origin", ...opts, headers });
-    if (res.status === 401 && !url.includes("api/auth/login")) {
+    const res = await fetch(reqUrl, { credentials: "same-origin", ...opts, headers });
+    if (res.status === 401 && !reqUrl.includes("api/auth/login")) {
       showLogin();
       throw new Error("Session expired");
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
     return data;
+  }
+
+  function renderWorkspaces(authData) {
+    const list = (authData && authData.workspaces) || [];
+    state.workspaces = list;
+    const defId = (authData && authData.default_workspace) || (list[0] && list[0].id) || "ict";
+    if (!list.some((w) => w.id === state.workspace)) {
+      state.workspace = defId;
+      localStorage.setItem("tbot_workspace", state.workspace);
+    }
+    const wrap = $("workspacePills");
+    if (!wrap) return;
+    if (list.length <= 1) {
+      wrap.classList.add("hidden");
+      wrap.innerHTML = "";
+      return;
+    }
+    wrap.innerHTML = list.map((w) => `
+      <button type="button"
+        class="ws-pill ${w.id === state.workspace ? "active" : ""}"
+        data-ws="${esc(w.id)}"
+        title="${esc(w.description || w.label)}">${esc(w.label)}</button>
+    `).join("");
+    wrap.classList.remove("hidden");
+  }
+
+  function switchWorkspace(wsId) {
+    if (!wsId || wsId === state.workspace) return;
+    state.workspace = wsId;
+    localStorage.setItem("tbot_workspace", wsId);
+    document.querySelectorAll(".ws-pill").forEach((b) =>
+      b.classList.toggle("active", b.dataset.ws === wsId)
+    );
+    state.live = null;
+    state.overview = null;
+    state.easData = null;
+    state.analytics = null;
+    $("accountMeta").textContent = "Switching portfolio...";
+    ["anStrategyFilter", "logMagicFilter"].forEach((id) => {
+      const el = $(id);
+      if (el) el.innerHTML = `<option value="">All Strategies</option>`;
+    });
+    if ($("tdSymbol")) $("tdSymbol").innerHTML = "";
+    if ($("overviewExportCsvBtn")) $("overviewExportCsvBtn").href = withWorkspace("api/trades/export.csv");
+    if (state.ws) { try { state.ws.close(1000, "switch"); } catch (_) {} state.ws = null; }
+    connectWebSocket();
+    loadOverview();
+    if (state.activeTab === "controls") loadEas();
+    if (state.activeTab === "analytics") loadAnalytics();
+    if (state.activeTab === "logs") {
+      if ($("mt5LogFile")) $("mt5LogFile").value = "";
+      loadLogs();
+    }
+  }
+
+  if ($("workspacePills")) {
+    $("workspacePills").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-ws]");
+      if (btn) switchWorkspace(btn.dataset.ws);
+    });
   }
 
   // --- AUTH ---
@@ -88,7 +157,12 @@
     $("loginView").classList.remove("hidden");
   }
 
-  function showApp() {
+  async function showApp(authData) {
+    if (!authData) {
+      try { authData = await api("api/auth/me"); } catch (_) {}
+    }
+    renderWorkspaces(authData);
+    if ($("overviewExportCsvBtn")) $("overviewExportCsvBtn").href = withWorkspace("api/trades/export.csv");
     $("loginView").classList.add("hidden");
     $("appShell").classList.remove("hidden");
     connectWebSocket();
@@ -106,7 +180,7 @@
         body: { username: $("loginUser").value.trim(), password: $("loginPass").value },
       });
       $("loginPass").value = "";
-      showApp();
+      await showApp();
     } catch (err) {
       $("loginError").textContent = err.message;
       $("loginError").classList.remove("hidden");
@@ -139,13 +213,15 @@
     if (state.ws && state.ws.readyState <= 1) return;
     const proto = location.protocol === "https:" ? "wss" : "ws";
     const basePath = location.pathname.endsWith("/") ? location.pathname : `${location.pathname}/`;
-    const ws = new WebSocket(`${proto}://${location.host}${basePath}ws/live`);
+    const wsUrl = `${proto}://${location.host}${basePath}ws/live?workspace=${encodeURIComponent(state.workspace || "ict")}`;
+    const ws = new WebSocket(wsUrl);
     state.ws = ws;
     ws.onopen = () => { state.wsRetryMs = 1000; };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === "state" && msg.data) {
+          if (msg.data.workspace && state.workspace && msg.data.workspace !== state.workspace) return;
           state.live = msg.data;
           renderLiveState(msg.data);
         }
@@ -153,6 +229,7 @@
     };
     ws.onclose = (ev) => {
       if (ev.code === 4401) { showLogin(); return; }
+      if (ev.reason === "switch") return;
       setTimeout(connectWebSocket, state.wsRetryMs);
       state.wsRetryMs = Math.min(state.wsRetryMs * 1.5, 10000);
     };
@@ -591,9 +668,9 @@
       if (magic) qs.set("magic", magic);
 
       // Keep export links synced with active filters
-      if ($("anExportCsvBtn")) $("anExportCsvBtn").href = `api/trades/export.csv?${qs.toString()}`;
-      if ($("anExportJsonlBtn")) $("anExportJsonlBtn").href = `api/dataset/export.jsonl?${qs.toString()}`;
-      if ($("anExportLogsBtn")) $("anExportLogsBtn").href = `api/logs/export.json?${qs.toString()}`;
+      if ($("anExportCsvBtn")) $("anExportCsvBtn").href = withWorkspace(`api/trades/export.csv?${qs.toString()}`);
+      if ($("anExportJsonlBtn")) $("anExportJsonlBtn").href = withWorkspace(`api/dataset/export.jsonl?${qs.toString()}`);
+      if ($("anExportLogsBtn")) $("anExportLogsBtn").href = withWorkspace(`api/logs/export.json?${qs.toString()}`);
 
       const data = await api(`api/analytics?${qs.toString()}`);
       state.analytics = data.analytics;
@@ -739,7 +816,7 @@
       if ($("logDaysFilter") && $("logDaysFilter").value) qs.set("days", $("logDaysFilter").value);
       if ($("logSearchInput").value.trim()) qs.set("search", $("logSearchInput").value.trim());
 
-      if ($("logsExportJsonBtn")) $("logsExportJsonBtn").href = `api/logs/export.json?${qs.toString()}`;
+      if ($("logsExportJsonBtn")) $("logsExportJsonBtn").href = withWorkspace(`api/logs/export.json?${qs.toString()}`);
 
       const [lRes, aRes, hRes] = await Promise.all([
         api(`api/logs?${qs.toString()}`),
@@ -1022,8 +1099,8 @@
   // --- BOOTSTRAP ---
   (async function init() {
     try {
-      await api("api/auth/me");
-      showApp();
+      const me = await api("api/auth/me");
+      await showApp(me);
     } catch (_) {
       showLogin();
     }

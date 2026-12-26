@@ -1,0 +1,11 @@
+# Optional Compose override adding the Apex High-RR MT5 volume cleanly to the unified
+# Command Center dashboard (127.0.0.1:8085) without touching forex-mt5-suite.
+services:
+  dashboard:
+    volumes:
+      - mt5_apex_data:/mt5_config_apex
+
+volumes:
+  mt5_apex_data:
+    external: true
+    name: forex_mt5_lab_data

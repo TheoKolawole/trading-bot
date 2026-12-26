@@ -1,23 +1,28 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
 import csv
 import io
 import json
 import logging
 import math
+from pathlib import Path
 import sqlite3
 import threading
 import time
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from . import config
 
 logger = logging.getLogger("trading_dashboard.db")
 _LOCK = threading.RLock()
+_CURRENT_DB_PATH: ContextVar[Path] = ContextVar("trading_dashboard_db_path", default=config.DB_PATH)
+_CONNS: dict[Path, sqlite3.Connection] = {}
 
 
-def _connect() -> sqlite3.Connection:
-    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(config.DB_PATH), check_same_thread=False, timeout=15.0)
+def _connect(db_path: Path) -> sqlite3.Connection:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), check_same_thread=False, timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA synchronous=NORMAL;")
@@ -25,16 +30,29 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
-_CONN: Optional[sqlite3.Connection] = None
+@contextmanager
+def use_db(db_path: Path) -> Iterator[None]:
+    tok = _CURRENT_DB_PATH.set(db_path)
+    try:
+        yield
+    finally:
+        _CURRENT_DB_PATH.reset(tok)
 
 
-def get_db() -> sqlite3.Connection:
-    global _CONN
+def get_db(db_path: Optional[Path] = None) -> sqlite3.Connection:
+    target = db_path or _CURRENT_DB_PATH.get()
     with _LOCK:
-        if _CONN is None:
-            _CONN = _connect()
-            _init_schema(_CONN)
-        return _CONN
+        conn = _CONNS.get(target)
+        if conn is None:
+            conn = _connect(target)
+            _init_schema(conn)
+            _CONNS[target] = conn
+        return conn
+
+
+def init_all_dbs() -> None:
+    for ws in config.WORKSPACES:
+        get_db(ws.db_path)
 
 
 def _ensure_column(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> None:
@@ -619,13 +637,14 @@ def set_file_offset(filename: str, offset: int) -> None:
 
 
 def get_db_health_stats() -> dict[str, Any]:
+    target = _CURRENT_DB_PATH.get()
     with _LOCK:
-        conn = get_db()
+        conn = get_db(target)
         counts = {}
         for tbl in ("trades", "activity_logs", "audit_logs", "equity_snapshots", "open_trade_meta", "closed_trade_meta"):
             r = conn.execute(f"SELECT COUNT(*) AS c FROM {tbl}").fetchone()
             counts[tbl] = int(r["c"]) if r else 0
-    db_size_kb = round(config.DB_PATH.stat().st_size / 1024.0, 1) if config.DB_PATH.exists() else 0.0
+    db_size_kb = round(target.stat().st_size / 1024.0, 1) if target.exists() else 0.0
     return {"counts": counts, "db_size_kb": db_size_kb}
 
 
