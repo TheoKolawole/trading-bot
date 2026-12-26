@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0f17" />
   <title>Trading Bot Command Center</title>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="static/styles.css" />
 </head>
 <body>
   <!-- LOGIN OVERLAY -->
@@ -200,7 +200,7 @@
             <div class="card">
               <div class="card-head">
                 <h3>Recent Closed Trades</h3>
-                <a class="btn btn-ghost btn-sm" href="/api/trades/export.csv">Export CSV</a>
+                <a class="btn btn-ghost btn-sm" href="api/trades/export.csv">Export CSV</a>
               </div>
               <div class="table-wrap">
                 <table class="data-table">
@@ -382,9 +382,9 @@
                 <option value="90">90 Days</option>
                 <option value="365" selected>1 Year</option>
               </select>
-              <a id="anExportCsvBtn" class="btn btn-ghost btn-sm" href="/api/trades/export.csv">Export Trades CSV</a>
-              <a id="anExportJsonlBtn" class="btn btn-ghost btn-sm" href="/api/dataset/export.jsonl">Export ML Dataset (JSONL)</a>
-              <a id="anExportLogsBtn" class="btn btn-ghost btn-sm" href="/api/logs/export.json" target="_blank">Export Telemetry JSON</a>
+              <a id="anExportCsvBtn" class="btn btn-ghost btn-sm" href="api/trades/export.csv">Export Trades CSV</a>
+              <a id="anExportJsonlBtn" class="btn btn-ghost btn-sm" href="api/dataset/export.jsonl">Export ML Dataset (JSONL)</a>
+              <a id="anExportLogsBtn" class="btn btn-ghost btn-sm" href="api/logs/export.json" target="_blank">Export Telemetry JSON</a>
             </div>
           </div>
 
@@ -563,7 +563,7 @@
               </select>
               <input id="logSearchInput" class="input-sm" type="text" placeholder="Search symbol, reason, ADX, sweep..." />
               <button id="refreshLogsBtn" class="btn btn-ghost btn-sm">Refresh</button>
-              <a id="logsExportJsonBtn" class="btn btn-ghost btn-sm" href="/api/logs/export.json" target="_blank">Export JSON</a>
+              <a id="logsExportJsonBtn" class="btn btn-ghost btn-sm" href="api/logs/export.json" target="_blank">Export JSON</a>
             </div>
           </div>
 
@@ -660,6 +660,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="static/app.js"></script>
 </body>
 </html>

@@ -83,6 +83,7 @@ services:
       BRIDGE_DIR: /mt5_config/.wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files/trading_bridge
       MT5_LOGS_DIR: /mt5_config/.wine/drive_c/Program Files/MetaTrader 5/logs
       DB_PATH: /data/trading_dashboard.db
+      DASHBOARD_COOKIE_NAME: ${DASHBOARD_COOKIE_NAME:-tbot_session_lab}
       DASHBOARD_SECURE_COOKIE: ${DASHBOARD_SECURE_COOKIE:-false}
       DASHBOARD_ALLOW_LIVE_TRADING: ${DASHBOARD_ALLOW_LIVE_TRADING:-false}
     ports:

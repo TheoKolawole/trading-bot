@@ -29,6 +29,7 @@ DASHBOARD_USERNAME = os.getenv("DASHBOARD_USERNAME", "admin")
 DASHBOARD_PASSWORD = os.getenv("DASHBOARD_PASSWORD", "")
 DASHBOARD_PASSWORD_HASH = os.getenv("DASHBOARD_PASSWORD_HASH", "")
 DASHBOARD_SESSION_SECRET = os.getenv("DASHBOARD_SESSION_SECRET", "")
+DASHBOARD_COOKIE_NAME = os.getenv("DASHBOARD_COOKIE_NAME", "tbot_session")
 DASHBOARD_SECURE_COOKIE = os.getenv("DASHBOARD_SECURE_COOKIE", "true").lower() in ("1", "true", "yes")
 DASHBOARD_ALLOW_LIVE_TRADING = os.getenv("DASHBOARD_ALLOW_LIVE_TRADING", "false").lower() in ("1", "true", "yes")
 SESSION_TTL_SECONDS = int(os.getenv("DASHBOARD_SESSION_TTL", "86400"))
@@ -114,6 +115,78 @@ STRATEGIES = [
         "family": "Mean Reversion",
         "regime": "Low-ADX Bollinger Re-Entry + RSI Extremes",
         "default_tf": "M15 / H1",
+        "controllable": True,
+    },
+    {
+        "magic": 2050247,
+        "name": "PortfolioMA_EA",
+        "label": "Portfolio MA Top-6 (2.40R)",
+        "family": "Option B High-RR",
+        "regime": "6-FX H1 20/50/200 EMA Cross + H4/D1 Align (07-19 UTC)",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 750635,
+        "name": "ApexMultiRegime_EA",
+        "label": "AMR Gold Rebound (2.30R)",
+        "family": "Option B High-RR",
+        "regime": "XAUUSDm 18-21 UTC NY-Close WPR<-80 + D1 EMA20>50",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 740430,
+        "name": "PortfolioBreakout_EA",
+        "label": "PBRK Gold M30 Squeeze (2.40R)",
+        "family": "Option B High-RR",
+        "regime": "XAUUSDm 07-17 UTC Keltner+BB Squeeze Breakout",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 740434,
+        "name": "PortfolioMeanRev_EA",
+        "label": "PMR GBPUSD H1 Pullback (2.30R)",
+        "family": "Option B High-RR",
+        "regime": "GBPUSDm H1 Trend EMA Pullback + H4 ADX>=24",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 740436,
+        "name": "PortfolioMeanRev_EA",
+        "label": "PMR H1 Sweep Top-4 (2.30R)",
+        "family": "Option B High-RR",
+        "regime": "4-FX H1 Liquidity Sweep-in-Trend (No EURJPYm)",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 740435,
+        "name": "PortfolioMeanRev_EA",
+        "label": "PMR M30 Sweep Top-5 (2.30R)",
+        "family": "Option B High-RR",
+        "regime": "5-FX M30 Liquidity Sweep-in-Trend (No EURJPYm)",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 710106,
+        "name": "SessionRangeBreakout_EA",
+        "label": "SRB USTEC NY Breakout (2.20R)",
+        "family": "Option B High-RR",
+        "regime": "USTECm M15 Pre-NY Box (08-13 -> 13-19 UTC)",
+        "default_tf": "M15",
+        "controllable": True,
+    },
+    {
+        "magic": 750621,
+        "name": "ApexMultiRegime_EA",
+        "label": "AMR JP225 D1 RSI2 (2.20R)",
+        "family": "Option B High-RR",
+        "regime": "JP225m D1 RSI(2)<10 Pullback in EMA50>200 Uptrend",
+        "default_tf": "D1",
         "controllable": True,
     },
     {

@@ -72,7 +72,7 @@
       opts.body = JSON.stringify(opts.body);
     }
     const res = await fetch(url, { credentials: "same-origin", ...opts, headers });
-    if (res.status === 401 && !url.includes("/api/auth/login")) {
+    if (res.status === 401 && !url.includes("api/auth/login")) {
       showLogin();
       throw new Error("Session expired");
     }
@@ -101,7 +101,7 @@
     $("loginError").classList.add("hidden");
     $("loginBtn").disabled = true;
     try {
-      await api("/api/auth/login", {
+      await api("api/auth/login", {
         method: "POST",
         body: { username: $("loginUser").value.trim(), password: $("loginPass").value },
       });
@@ -116,7 +116,7 @@
   });
 
   $("logoutBtn").addEventListener("click", async () => {
-    try { await api("/api/auth/logout", { method: "POST" }); } catch (_) {}
+    try { await api("api/auth/logout", { method: "POST" }); } catch (_) {}
     showLogin();
   });
 
@@ -138,7 +138,8 @@
   function connectWebSocket() {
     if (state.ws && state.ws.readyState <= 1) return;
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/ws/live`);
+    const basePath = location.pathname.endsWith("/") ? location.pathname : `${location.pathname}/`;
+    const ws = new WebSocket(`${proto}://${location.host}${basePath}ws/live`);
     state.ws = ws;
     ws.onopen = () => { state.wsRetryMs = 1000; };
     ws.onmessage = (ev) => {
@@ -234,17 +235,17 @@
       if (act === "be") {
         const ok = await askConfirm("Move SL to Break-Even", `Move stop loss on position #${tk} to Entry + 0.5 pips?`, "Move to BE");
         if (!ok) return;
-        const r = await api(`/api/positions/${tk}/be`, { method: "POST", body: { lock_pips: 0.5 } });
+        const r = await api(`api/positions/${tk}/be`, { method: "POST", body: { lock_pips: 0.5 } });
         showToast(r.message || "Moved to Break-Even", "ok");
       } else if (act === "half") {
         const ok = await askConfirm("Partial Close (50%)", `Close 50% of position #${tk} at market?`, "Close 50%", "btn-warn");
         if (!ok) return;
-        const r = await api(`/api/positions/${tk}/close`, { method: "POST", body: { close_pct: 50 } });
+        const r = await api(`api/positions/${tk}/close`, { method: "POST", body: { close_pct: 50 } });
         showToast(r.message || "Partial close executed", "ok");
       } else if (act === "close") {
         const ok = await askConfirm("Close Position", `Close 100% of position #${tk} at market?`, "Close Position", "btn-danger");
         if (!ok) return;
-        const r = await api(`/api/positions/${tk}/close`, { method: "POST", body: { close_pct: 100 } });
+        const r = await api(`api/positions/${tk}/close`, { method: "POST", body: { close_pct: 100 } });
         showToast(r.message || "Position closed", "ok");
       }
       loadOverview();
@@ -279,7 +280,7 @@
     const ok = await askConfirm("Cancel Pending Order", `Delete pending order #${tk}?`, "Cancel Order", "btn-danger");
     if (!ok) return;
     try {
-      const r = await api(`/api/orders/${tk}/cancel`, { method: "POST" });
+      const r = await api(`api/orders/${tk}/cancel`, { method: "POST" });
       showToast(r.message || "Order canceled", "ok");
     } catch (err) {
       showToast(err.message, "err");
@@ -325,7 +326,7 @@
   async function loadOverview() {
     try {
       const days = $("overviewDays").value;
-      const data = await api(`/api/overview?days=${days}`);
+      const data = await api(`api/overview?days=${days}`);
       state.overview = data;
       if (data.state) { state.live = data.state; renderLiveState(data.state); }
 
@@ -399,7 +400,7 @@
   // --- EA CONTROLS ---
   async function loadEas() {
     try {
-      const data = await api("/api/eas");
+      const data = await api("api/eas");
       state.easData = data;
       const grid = $("eaCardsGrid");
       grid.innerHTML = data.eas.filter((e) => e.controllable).map((ea) => {
@@ -450,7 +451,7 @@
     const magic = Number(btn.dataset.magic);
     btn.disabled = true;
     try {
-      const r = await api(`/api/eas/${magic}/${act}`, { method: "POST" });
+      const r = await api(`api/eas/${magic}/${act}`, { method: "POST" });
       showToast(r.message || `EA ${act}d`, "ok");
       await loadEas();
     } catch (err) {
@@ -463,7 +464,7 @@
     const ok = await askConfirm("Pause All EAs", "Block new entries across ALL 9 Expert Advisors? Open trades will continue managing SL/TP/BE/Trail.", "Pause All", "btn-warn");
     if (!ok) return;
     try {
-      const r = await api("/api/eas/pause-all", { method: "POST" });
+      const r = await api("api/eas/pause-all", { method: "POST" });
       showToast(r.message, "ok");
       loadEas();
     } catch (err) { showToast(err.message, "err"); }
@@ -471,7 +472,7 @@
 
   $("resumeAllBtn").addEventListener("click", async () => {
     try {
-      const r = await api("/api/eas/resume-all", { method: "POST" });
+      const r = await api("api/eas/resume-all", { method: "POST" });
       showToast(r.message, "ok");
       loadEas();
     } catch (err) { showToast(err.message, "err"); }
@@ -553,7 +554,7 @@
     if (!ok) return;
     $("submitTradeBtn").disabled = true;
     try {
-      const r = await api("/api/trade/place", { method: "POST", body: payload });
+      const r = await api("api/trade/place", { method: "POST", body: payload });
       showToast(r.message || "Trade executed", "ok");
       loadOverview();
     } catch (err) {
@@ -572,7 +573,7 @@
     const ok = await askConfirm("EMERGENCY FLATTEN ALL", "This will immediately close ALL open positions and cancel ALL pending orders across the account!", "FLATTEN ALL", "btn-danger");
     if (!ok) return;
     try {
-      const r = await api("/api/emergency/flatten", { method: "POST", body: { confirm: confirmTxt, magic: 0 } });
+      const r = await api("api/emergency/flatten", { method: "POST", body: { confirm: confirmTxt, magic: 0 } });
       $("flattenConfirmInput").value = "";
       showToast(r.message || "Account flattened", "ok");
       loadOverview();
@@ -590,11 +591,11 @@
       if (magic) qs.set("magic", magic);
 
       // Keep export links synced with active filters
-      if ($("anExportCsvBtn")) $("anExportCsvBtn").href = `/api/trades/export.csv?${qs.toString()}`;
-      if ($("anExportJsonlBtn")) $("anExportJsonlBtn").href = `/api/dataset/export.jsonl?${qs.toString()}`;
-      if ($("anExportLogsBtn")) $("anExportLogsBtn").href = `/api/logs/export.json?${qs.toString()}`;
+      if ($("anExportCsvBtn")) $("anExportCsvBtn").href = `api/trades/export.csv?${qs.toString()}`;
+      if ($("anExportJsonlBtn")) $("anExportJsonlBtn").href = `api/dataset/export.jsonl?${qs.toString()}`;
+      if ($("anExportLogsBtn")) $("anExportLogsBtn").href = `api/logs/export.json?${qs.toString()}`;
 
-      const data = await api(`/api/analytics?${qs.toString()}`);
+      const data = await api(`api/analytics?${qs.toString()}`);
       state.analytics = data.analytics;
 
       const k = data.analytics.kpis || {};
@@ -708,7 +709,7 @@
       const qs = new URLSearchParams({ source, lines: "200" });
       if (filename) qs.set("filename", filename);
       if (search) qs.set("search", search);
-      const res = await api(`/api/logs/mt5?${qs.toString()}`);
+      const res = await api(`api/logs/mt5?${qs.toString()}`);
 
       const fSel = $("mt5LogFile");
       const files = res.files || [];
@@ -738,12 +739,12 @@
       if ($("logDaysFilter") && $("logDaysFilter").value) qs.set("days", $("logDaysFilter").value);
       if ($("logSearchInput").value.trim()) qs.set("search", $("logSearchInput").value.trim());
 
-      if ($("logsExportJsonBtn")) $("logsExportJsonBtn").href = `/api/logs/export.json?${qs.toString()}`;
+      if ($("logsExportJsonBtn")) $("logsExportJsonBtn").href = `api/logs/export.json?${qs.toString()}`;
 
       const [lRes, aRes, hRes] = await Promise.all([
-        api(`/api/logs?${qs.toString()}`),
-        api("/api/audit?limit=100"),
-        api("/api/telemetry/health"),
+        api(`api/logs?${qs.toString()}`),
+        api("api/audit?limit=100"),
+        api("api/telemetry/health"),
       ]);
 
       const hs = $("telemetryHealthStrip");
@@ -1021,7 +1022,7 @@
   // --- BOOTSTRAP ---
   (async function init() {
     try {
-      await api("/api/auth/me");
+      await api("api/auth/me");
       showApp();
     } catch (_) {
       showLogin();

@@ -7,11 +7,11 @@ import time
 from collections import defaultdict, deque
 from typing import Optional
 
-from fastapi import Cookie, Header, HTTPException, Request, WebSocket
+from fastapi import Header, HTTPException, Request, WebSocket
 
 from . import config
 
-COOKIE_NAME = "tbot_session"
+COOKIE_NAME = config.DASHBOARD_COOKIE_NAME
 _RUNTIME_SECRET = config.DASHBOARD_SESSION_SECRET or secrets.token_hex(32)
 
 # Sliding-window brute-force limiter: max 5 failed logins per IP per 15 minutes
@@ -114,8 +114,8 @@ def verify_session_token(token: Optional[str]) -> Optional[dict]:
         return None
 
 
-def require_auth(tbot_session: Optional[str] = Cookie(default=None)) -> dict:
-    sess = verify_session_token(tbot_session)
+def require_auth(request: Request) -> dict:
+    sess = verify_session_token(request.cookies.get(COOKIE_NAME))
     if not sess:
         raise HTTPException(status_code=401, detail="Authentication required")
     return sess

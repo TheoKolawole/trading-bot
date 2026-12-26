@@ -189,6 +189,7 @@ async def api_eas(_sess: dict = Depends(auth.require_auth)):
     perf_map = {r["magic"]: r for r in analytics["by_strategy"]}
 
     eas_out = []
+    known_magics = {int(s["magic"]) for s in config.STRATEGIES}
     for s in config.STRATEGIES:
         m = s["magic"]
         m_hbs = [h for h in hbs if int(h.get("magic") or 0) == m]
@@ -201,6 +202,33 @@ async def api_eas(_sess: dict = Depends(auth.require_auth)):
                 "individually_paused": bool(paused_map.get(str(m), False)),
                 "instances": m_hbs,
                 "online_charts": sum(1 for h in m_hbs if h.get("online")),
+                "open_positions": len(m_pos),
+                "floating_pnl": round(sum(float(p.get("profit") or 0.0) for p in m_pos), 2),
+                "stats": perf_map.get(m, {}),
+            }
+        )
+    # Also surface any live EA heartbeats whose magic is not statically listed
+    for h in hbs:
+        m = int(h.get("magic") or 0)
+        if m <= 0 or m in known_magics:
+            continue
+        known_magics.add(m)
+        m_hbs = [x for x in hbs if int(x.get("magic") or 0) == m]
+        m_pos = [p for p in positions if int(p.get("magic") or 0) == m]
+        is_paused = global_paused or bool(paused_map.get(str(m), False))
+        eas_out.append(
+            {
+                "magic": m,
+                "name": h.get("ea") or f"EA_{m}",
+                "label": config.strategy_label(m),
+                "family": "Discovered Live",
+                "regime": h.get("reason") or h.get("symbol") or "",
+                "default_tf": str(h.get("tf") or "").replace("PERIOD_", ""),
+                "controllable": True,
+                "paused": is_paused,
+                "individually_paused": bool(paused_map.get(str(m), False)),
+                "instances": m_hbs,
+                "online_charts": sum(1 for x in m_hbs if x.get("online")),
                 "open_positions": len(m_pos),
                 "floating_pnl": round(sum(float(p.get("profit") or 0.0) for p in m_pos), 2),
                 "stats": perf_map.get(m, {}),
