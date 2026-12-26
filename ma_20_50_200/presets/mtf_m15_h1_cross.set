@@ -62,3 +62,4 @@ InpAllowLiveTrading=false
 InpMagicNumber=515200
 InpTradeComment=MTF_M15_X
 InpShowChartHUD=true
+InpTesterEquityFile=mtf_m15_h1_cross_equity.csv

@@ -1,0 +1,111 @@
+name: ${LAB_PROJECT_NAME:-trading-bot-lab}
+
+services:
+  mt5-wine:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile
+    container_name: ${LAB_MT5_CONTAINER:-forex-mt5-lab}
+    restart: unless-stopped
+    # Conservative caps & lower priority so an existing primary MT5 stack stays unaffected
+    cpus: ${CPU_LIMIT:-0.90}
+    cpu_shares: 256
+    mem_limit: ${MEM_LIMIT:-2000m}
+    memswap_limit: ${MEMSWAP_LIMIT:-3000m}
+    oom_score_adj: 500
+    pids_limit: ${PIDS_LIMIT:-512}
+    shm_size: ${SHM_SIZE:-256m}
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - trading-lab-net
+    env_file:
+      - path: .env.lab
+        required: false
+    environment:
+      TZ: ${TZ:-UTC}
+      SCREEN_RESOLUTION: ${SCREEN_RESOLUTION:-1600x900x24}
+      VNC_PASSWORD: ${VNC_PASSWORD:-changeme_before_deploy}
+      MT5_INSTALLER: ${MT5_INSTALLER:-mt5setup.exe}
+      MT5_AUTO_INSTALL: ${MT5_AUTO_INSTALL:-true}
+    ports:
+      # Bound strictly to 127.0.0.1 on distinct ports (no collision with primary 6080/5900)
+      - "127.0.0.1:${NOVNC_PORT:-6081}:6080"
+      - "127.0.0.1:${VNC_PORT:-5901}:5900"
+    volumes:
+      # Isolated persistent Wine prefix, MT5 installation, broker sessions & chart profiles
+      - mt5_lab_data:/config
+      # Read-only mounts for all 7 strategy suites + MT5 Bridge
+      - ./bridge:/workspace/strategies/bridge:ro
+      - ./ma_20_50_200:/workspace/strategies/ma_20_50_200:ro
+      - ./session_range_breakout:/workspace/strategies/session_range_breakout:ro
+      - ./donchian_turtle_breakout:/workspace/strategies/donchian_turtle_breakout:ro
+      - ./bollinger_rsi_mean_reversion:/workspace/strategies/bollinger_rsi_mean_reversion:ro
+      - ./portfolio_meanrev:/workspace/strategies/portfolio_meanrev:ro
+      - ./apex_multi_asset:/workspace/strategies/apex_multi_asset:ro
+      - ./apex_multi_regime:/workspace/strategies/apex_multi_regime:ro
+      - ./ict_forex:/workspace/strategies/ict_forex:ro
+      - ./ict_futures:/workspace/strategies/ict_futures:ro
+      # Optional custom broker mt5setup.exe folder
+      - ./installers:/installers
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f websockify >/dev/null && pgrep -f Xvfb >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "15m"
+        max-file: "3"
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: ${LAB_DASHBOARD_CONTAINER:-trading-bot-lab-dashboard}
+    restart: unless-stopped
+    cpus: 0.25
+    cpu_shares: 256
+    mem_limit: 200m
+    memswap_limit: 400m
+    oom_score_adj: 600
+    pids_limit: 128
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - trading-lab-net
+    env_file:
+      - path: .env.lab
+        required: false
+    environment:
+      BRIDGE_DIR: /mt5_config/.wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files/trading_bridge
+      MT5_LOGS_DIR: /mt5_config/.wine/drive_c/Program Files/MetaTrader 5/logs
+      DB_PATH: /data/trading_dashboard.db
+      DASHBOARD_SECURE_COOKIE: ${DASHBOARD_SECURE_COOKIE:-false}
+      DASHBOARD_ALLOW_LIVE_TRADING: ${DASHBOARD_ALLOW_LIVE_TRADING:-false}
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8086}:8085"
+    volumes:
+      - mt5_lab_data:/mt5_config
+      - dashboard_lab_data:/data
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  trading-lab-net:
+    name: ${LAB_NETWORK_NAME:-trading_lab_isolated_net}
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${LAB_SUBNET:-172.30.0.0/24}
+
+volumes:
+  mt5_lab_data:
+    name: ${LAB_MT5_VOLUME:-forex_mt5_lab_data}
+  dashboard_lab_data:
+    name: ${LAB_DASHBOARD_VOLUME:-trading_bot_lab_dashboard_data}

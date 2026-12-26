@@ -54,6 +54,8 @@ input int                InpTradeCutoffMin        = 0;                       // 
 input bool               InpCloseAtDayEnd         = true;                    // Flatten Open Breakout Positions Before Rollover
 input int                InpDayEndCloseHour       = 21;                      // End-of-Day Flatten Hour (0-23)
 input int                InpDayEndCloseMin        = 30;                      // End-of-Day Flatten Minute (0-59)
+input bool               InpEODCloseLosingOnly    = false;                   // EOD Flatten: Only Close Losing/Flat Trades (Keep Winners)
+input bool               InpCloseBeforeWeekend    = false;                   // Flatten All Open Trades Before Weekend (Fri Flatten Time)
 
 input group "=== 2. Box Quality & Breakout Confirmation Filters ==="
 input ENUM_SRB_EXEC_MODE InpExecMode              = SRB_EXEC_CLOSED_CANDLE;  // Breakout Execution Mode
@@ -79,7 +81,7 @@ input double             InpMinADX                = 18.0;                    // 
 input group "=== 4. Stop Loss, Take Profit, Partial Close & Trailing ==="
 input ENUM_SRB_SL_MODE   InpSLMode                = SRB_SL_OPPOSITE_BOX;     // Stop Loss Placement Mode
 input double             InpMinSLPips             = 10.0;                    // Minimum Stop Loss Clamp (Pips)
-input double             InpMaxSLPips             = 55.0;                    // Maximum Stop Loss Clamp (Pips)
+input double             InpMaxSLPips             = 55.0;                    // Maximum Stop Loss Clamp (Pips, 0 = Off)
 input int                InpATRPeriod             = 14;                      // ATR Period
 input double             InpATRMultiplierSL       = 2.0;                     // Stop Loss ATR Multiplier (ATR SL Mode)
 input ENUM_SRB_TP_MODE   InpTPMode                = SRB_TP_RR_MULTIPLE;      // Take Profit Placement Mode
@@ -117,6 +119,7 @@ input bool               InpAllowLiveTrading      = false;                   // 
 input ulong              InpMagicNumber           = 710100;                  // EA Magic Number
 input string             InpTradeComment          = "SRB_Breakout";          // Order Comment
 input bool               InpShowChartHUD          = true;                    // Display Status HUD on Chart
+input string             InpTesterEquityFile      = "";                      // Strategy Tester Equity CSV (15m Bucket)
 
 //+------------------------------------------------------------------+
 //| Structs & Global State                                           |
@@ -143,14 +146,32 @@ int             g_hATR     = INVALID_HANDLE;
 int             g_hADX     = INVALID_HANDLE;
 int             g_hTrendMA = INVALID_HANDLE;
 
-datetime        g_lastBarTime = 0;
-datetime        g_lastHudTime = 0;
-double          g_lastATR     = 0.0;
-double          g_pipSize     = 0.0;
-bool            g_dailyHalted = false;
+datetime        g_lastBarTime         = 0;
+datetime        g_lastHudTime         = 0;
+double          g_lastATR             = 0.0;
+double          g_pipSize             = 0.0;
+bool            g_dailyHalted         = false;
+int             g_eqCsvHandle         = INVALID_HANDLE;
+datetime        g_lastEqBucket        = 0;
+datetime        g_marketClosedRetryAt = 0;
+datetime        g_lastMarketClosedLog = 0;
 
 // Track tickets already partially closed so we never partial-close twice
 ulong           g_partialDoneTickets[];
+
+double SRB_PipSize(const string symbol)
+{
+   int digits = (int)SymbolInfoInteger(symbol, SYMBOL_DIGITS);
+   string up = symbol;
+   StringToUpper(up);
+   if(digits <= 2 && (StringFind(up, "DE30")   >= 0 || StringFind(up, "DE40")   >= 0 ||
+                      StringFind(up, "UK100")  >= 0 || StringFind(up, "FTSE")   >= 0 ||
+                      StringFind(up, "JP225")  >= 0 || StringFind(up, "NI225")  >= 0 ||
+                      StringFind(up, "AUS200") >= 0 || StringFind(up, "HK50")   >= 0 ||
+                      StringFind(up, "STOXX")  >= 0))
+      return(1.0);
+   return(BotBridge_PipSize(symbol));
+}
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                   |
@@ -183,9 +204,9 @@ int OnInit()
       Print("[CONFIG ERROR] Invalid Min/Max Range Pips configuration.");
       return(INIT_PARAMETERS_INCORRECT);
    }
-   if(InpMinSLPips <= 0.0 || InpMaxSLPips < InpMinSLPips)
+   if(InpMinSLPips <= 0.0 || (InpMaxSLPips > 0.0 && InpMaxSLPips < InpMinSLPips))
    {
-      Print("[CONFIG ERROR] Require 0 < InpMinSLPips <= InpMaxSLPips.");
+      Print("[CONFIG ERROR] Require InpMinSLPips > 0 and (InpMaxSLPips == 0 or InpMaxSLPips >= InpMinSLPips).");
       return(INIT_PARAMETERS_INCORRECT);
    }
    if(InpATRPeriod <= 0 || InpADXPeriod <= 0 || InpTrendMAPeriod <= 0)
@@ -209,9 +230,7 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
    }
 
-   int digits   = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
-   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
-   g_pipSize    = (digits == 3 || digits == 5) ? (point * 10.0) : point;
+   g_pipSize = SRB_PipSize(_Symbol);
 
    g_trade.SetExpertMagicNumber(InpMagicNumber);
    g_trade.SetDeviationInPoints(InpMaxSlippagePoints);
@@ -227,6 +246,19 @@ int OnInit()
       PrintFormat("[INIT ERROR] Failed to create indicator handles. LastError=%d", GetLastError());
       ReleaseIndicators();
       return(INIT_FAILED);
+   }
+
+   g_eqCsvHandle         = INVALID_HANDLE;
+   g_lastEqBucket        = 0;
+   g_marketClosedRetryAt = 0;
+   g_lastMarketClosedLog = 0;
+   if(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) && StringLen(InpTesterEquityFile) > 0)
+   {
+      g_eqCsvHandle = FileOpen(InpTesterEquityFile, FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
+      if(g_eqCsvHandle != INVALID_HANDLE)
+         FileWrite(g_eqCsvHandle, "time", "balance", "equity");
+      else
+         PrintFormat("[TESTER WARN] Cannot open equity CSV '%s' (err=%d)", InpTesterEquityFile, GetLastError());
    }
 
    ResetBoxState();
@@ -262,6 +294,17 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
+   if(g_eqCsvHandle != INVALID_HANDLE)
+   {
+      datetime finalT = TimeCurrent();
+      if(finalT > g_lastEqBucket)
+         FileWrite(g_eqCsvHandle, TimeToString(finalT, TIME_DATE | TIME_MINUTES),
+                   DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+                   DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+      FileFlush(g_eqCsvHandle);
+      FileClose(g_eqCsvHandle);
+      g_eqCsvHandle = INVALID_HANDLE;
+   }
    ReleaseIndicators();
    if(!MQLInfoInteger(MQL_OPTIMIZATION))
    {
@@ -272,6 +315,67 @@ void OnDeinit(const int reason)
                           StringFormat("%s stopped (reason=%d)", InpTradeComment, reason),
                           StringFormat("{\"deinit_reason\":%d}", reason));
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
+}
+
+//+------------------------------------------------------------------+
+//| Tester equity sampler (15m clock buckets) & trade readiness      |
+//+------------------------------------------------------------------+
+void RecordTesterEquityIfNewBucket()
+{
+   if(g_eqCsvHandle == INVALID_HANDLE) return;
+   datetime nowT = TimeCurrent();
+   if(nowT <= 0) return;
+   datetime bucket = (nowT / 900) * 900;
+   if(bucket == 0 || bucket == g_lastEqBucket) return;
+   g_lastEqBucket = bucket;
+   FileWrite(g_eqCsvHandle, TimeToString(bucket, TIME_DATE | TIME_MINUTES),
+             DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+             DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+}
+
+bool IsSymbolTradeReady()
+{
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+      return(false);
+   datetime nowT = TimeCurrent();
+   if(nowT > 0 && nowT < g_marketClosedRetryAt)
+      return(false);
+   if(SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) != SYMBOL_TRADE_MODE_FULL)
+      return(false);
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol, tick))
+      return(false);
+   if(tick.time <= 0 || (nowT - tick.time) > 300)
+      return(false);
+   if(tick.ask <= 0.0 || tick.bid <= 0.0 || tick.ask < tick.bid)
+      return(false);
+   return(true);
+}
+
+void HandleTradeFailure(const string opTag, const uint rc, const string dirStr = "",
+                        const double reqPrice = 0.0, const double lots = 0.0,
+                        const double sl = 0.0, const double tp = 0.0)
+{
+   if(rc == TRADE_RETCODE_NO_CHANGES)
+      return;
+   datetime nowT = TimeCurrent();
+   if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_PRICE_OFF)
+   {
+      g_marketClosedRetryAt = nowT + 60;
+      if(nowT - g_lastMarketClosedLog >= 3600)
+      {
+         g_lastMarketClosedLog = nowT;
+         PrintFormat("[%s SKIP] %s paused 60s | rc=%u (%s)",
+                     opTag, _Symbol, rc, g_trade.ResultRetcodeDescription());
+      }
+      return;
+   }
+   PrintFormat("[%s FAIL] %s | rc=%u (%s)",
+               opTag, _Symbol, rc, g_trade.ResultRetcodeDescription());
+   if(StringLen(dirStr) > 0)
+      BotBridge_LogOrderError(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period, dirStr,
+                              rc, g_trade.ResultRetcodeDescription(), GetLastError(),
+                              reqPrice, lots, sl, tp, opTag);
 }
 
 //+------------------------------------------------------------------+
@@ -307,6 +411,8 @@ void ResetBoxState()
 //+------------------------------------------------------------------+
 void OnTick()
 {
+   RecordTesterEquityIfNewBucket();
+
    if(Bars(_Symbol, _Period) < MathMax(InpATRPeriod, InpADXPeriod) + 20)
       return;
 
@@ -315,16 +421,36 @@ void OnTick()
    // 1. Synchronize today's session timestamps & compute finalized box once now >= rangeEnd
    SyncDailySessionBox(nowServer);
 
-   // 2. Manage OCO pending orders & cutoff expiration on every tick
+   // 2. Manage OCO pending orders & cutoff/Friday expiration on every tick
    ManagePendingOrders(nowServer);
 
-   // 3. End-of-day flat protection before rollover swaps/spread spikes
-   if(InpCloseAtDayEnd && g_box.flattenTime > 0 && nowServer >= g_box.flattenTime)
+   // 3. End-of-day / Pre-weekend flat protection before rollover swaps/spread spikes
+   MqlDateTime dtNow;
+   TimeToStruct(nowServer, dtNow);
+   bool isFridayFlatten = InpCloseBeforeWeekend && (dtNow.day_of_week == 5) &&
+                          (g_box.flattenTime > 0 && nowServer >= g_box.flattenTime);
+
+   if(isFridayFlatten)
    {
       if(CountPendingOrders() > 0)
-         DeleteOwnPendingOrders("End-of-day flatten");
+         DeleteOwnPendingOrders("Weekend flatten");
       if(CountSymbolPositions() > 0)
-         CloseOwnPositions("End-of-day flatten");
+         CloseOwnPositions("Weekend flatten", 0, false);
+   }
+   else if(InpCloseAtDayEnd)
+   {
+      if(g_box.flattenTime > 0 && nowServer >= g_box.flattenTime)
+      {
+         if(CountPendingOrders() > 0)
+            DeleteOwnPendingOrders("End-of-day flatten");
+         if(CountSymbolPositions() > 0)
+            CloseOwnPositions((InpEODCloseLosingOnly ? "End-of-day flatten (losing only)" : "End-of-day flatten"),
+                              0, InpEODCloseLosingOnly);
+      }
+      else if(g_box.rangeStart > 0 && HasStalePositionsBefore(g_box.rangeStart))
+      {
+         CloseOwnPositions("Prior-day stale position flatten", g_box.rangeStart, InpEODCloseLosingOnly);
+      }
    }
 
    // 4. Manage Partial TP, Break-Even, and ATR Trailing on open positions
@@ -519,6 +645,9 @@ void OnNewBar(const datetime nowServer)
    if(bar1Time < g_box.rangeEnd || nowServer >= g_box.cutoffTime)
       return;
 
+   if(!IsSymbolTradeReady())
+      return;
+
    if(!CanOpenNewBreakout(nowServer))
       return;
 
@@ -625,6 +754,9 @@ void TryPlaceOCOBracket(const datetime nowServer)
       return;
    }
 
+   if(!IsSymbolTradeReady())
+      return;
+
    if(!CanOpenNewBreakout(nowServer))
       return;
 
@@ -673,15 +805,15 @@ void TryPlaceOCOBracket(const datetime nowServer)
             }
             else
             {
-               BotBridge_LogOrderError(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period, "BUY_STOP",
-                                       g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
-                                       buyTrigger, lots, sl, tp, "OCO_BUYSTOP");
+               HandleTradeFailure("OCO_BUYSTOP", g_trade.ResultRetcode(), "BUY_STOP", buyTrigger, lots, sl, tp);
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
             }
          }
       }
    }
 
-   if(allowSell)
+   if(allowSell && IsSymbolTradeReady())
    {
       double slDist = 0.0, tpDist = 0.0;
       ComputeBreakoutSLTP(-1, sellTrigger, atrBuf[1], slDist, tpDist);
@@ -706,9 +838,7 @@ void TryPlaceOCOBracket(const datetime nowServer)
             }
             else
             {
-               BotBridge_LogOrderError(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period, "SELL_STOP",
-                                       g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
-                                       sellTrigger, lots, sl, tp, "OCO_SELLSTOP");
+               HandleTradeFailure("OCO_SELLSTOP", g_trade.ResultRetcode(), "SELL_STOP", sellTrigger, lots, sl, tp);
             }
          }
       }
@@ -727,9 +857,23 @@ void ManagePendingOrders(const datetime nowServer)
    if(pending == 0)
       return;
 
+   MqlDateTime dt;
+   TimeToStruct(nowServer, dt);
+   if(dt.day_of_week == 5 && (InpAvoidFridayBreakout || dt.hour >= InpFridayCutoffHour))
+   {
+      DeleteOwnPendingOrders("Friday breakout cutoff");
+      return;
+   }
+
    if(g_box.cutoffTime > 0 && nowServer >= g_box.cutoffTime)
    {
       DeleteOwnPendingOrders("Session cutoff expired");
+      return;
+   }
+
+   if(g_box.rangeEnd > 0 && HasPendingOrderBefore(g_box.rangeEnd))
+   {
+      DeleteOwnPendingOrders("Stale prior-day pending order");
       return;
    }
 
@@ -770,7 +914,7 @@ void ComputeBreakoutSLTP(const int signal, const double entryPrice, const double
    double minSL = MathMax(InpMinSLPips * g_pipSize, GetBrokerMinStopDistance());
    double maxSL = InpMaxSLPips * g_pipSize;
    if(outSLDist < minSL) outSLDist = minSL;
-   if(maxSL > minSL && outSLDist > maxSL) outSLDist = maxSL;
+   if(InpMaxSLPips > 0.0 && maxSL > minSL && outSLDist > maxSL) outSLDist = maxSL;
 
    if(InpTPMode == SRB_TP_RR_MULTIPLE)
       outTPDist = outSLDist * InpRewardRiskRatio;
@@ -789,7 +933,7 @@ void ComputeBreakoutSLTP(const int signal, const double entryPrice, const double
 //+------------------------------------------------------------------+
 bool CanOpenNewBreakout(const datetime nowServer)
 {
-   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+   if(!IsSymbolTradeReady())
       return(false);
 
    if(CountSymbolPositions() > 0)
@@ -877,6 +1021,9 @@ bool HasFreeMargin(const ENUM_ORDER_TYPE orderType, const double lots, const dou
 bool ExecuteMarketBreakout(const int signal, const double lots, const double entryPrice,
                            const double slDist, const double tpDist, const double adxVal = 0.0)
 {
+   if(!IsSymbolTradeReady())
+      return(false);
+
    int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    ENUM_ORDER_TYPE orderType = (signal > 0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
    if(!HasFreeMargin(orderType, lots, entryPrice))
@@ -914,13 +1061,8 @@ bool ExecuteMarketBreakout(const int signal, const double lots, const double ent
       return(true);
    }
 
-   PrintFormat("[BREAKOUT FAIL] %s %.2f %s | Retcode=%u (%s)",
-               (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
-               g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
-   BotBridge_LogOrderError(InpMagicNumber, "SessionRangeBreakout_EA", _Symbol, _Period,
-                           (signal > 0 ? "BUY" : "SELL"),
-                           g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
-                           entryPrice, lots, sl, tp, InpTradeComment);
+   HandleTradeFailure("BREAKOUT", g_trade.ResultRetcode(), (signal > 0 ? "BUY" : "SELL"),
+                      entryPrice, lots, sl, tp);
    return(false);
 }
 
@@ -931,6 +1073,8 @@ void ManageOpenPositions()
 {
    int total = PositionsTotal();
    if(total == 0)
+      return;
+   if(!IsSymbolTradeReady())
       return;
 
    double atrDist = g_lastATR;
@@ -1001,6 +1145,12 @@ void ManageOpenPositions()
                                                      ticket, closeVol, remainVol, InpPartialTriggerR));
                continue; // Position ticket/volume updated; manage SL on next tick
             }
+            else
+            {
+               HandleTradeFailure("PARTIAL_TP", g_trade.ResultRetcode());
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
+            }
          }
          else
          {
@@ -1035,6 +1185,12 @@ void ManageOpenPositions()
                                         StringFormat("SL %.*f -> %.*f", digits, currentSL, digits, newSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"atr\":%.*f}",
                                                      ticket, digits, currentSL, digits, newSL, digits, atrDist));
+            else
+            {
+               HandleTradeFailure("POS_MOD", g_trade.ResultRetcode());
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
+            }
          }
       }
       else if(posType == POSITION_TYPE_SELL)
@@ -1062,6 +1218,12 @@ void ManageOpenPositions()
                                         StringFormat("SL %.*f -> %.*f", digits, currentSL, digits, newSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"atr\":%.*f}",
                                                      ticket, digits, currentSL, digits, newSL, digits, atrDist));
+            else
+            {
+               HandleTradeFailure("POS_MOD", g_trade.ResultRetcode());
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
+            }
          }
       }
    }
@@ -1159,8 +1321,41 @@ int CountPendingOrders()
    return(count);
 }
 
+bool HasPendingOrderBefore(const datetime cutoff)
+{
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = OrderGetTicket(i);
+      if(ticket == 0) continue;
+      if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
+      if((ulong)OrderGetInteger(ORDER_MAGIC) != InpMagicNumber) continue;
+      datetime setupT = (datetime)OrderGetInteger(ORDER_TIME_SETUP);
+      if(setupT > 0 && setupT < cutoff)
+         return(true);
+   }
+   return(false);
+}
+
+bool HasStalePositionsBefore(const datetime cutoff)
+{
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong ticket = PositionGetTicket(i);
+      if(ticket == 0) continue;
+      if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
+      if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      datetime openT = (datetime)PositionGetInteger(POSITION_TIME);
+      if(openT > 0 && openT < cutoff)
+         return(true);
+   }
+   return(false);
+}
+
 void DeleteOwnPendingOrders(const string reason)
 {
+   if(!IsSymbolTradeReady())
+      return;
+
    for(int i = OrdersTotal() - 1; i >= 0; i--)
    {
       ulong ticket = OrderGetTicket(i);
@@ -1176,20 +1371,32 @@ void DeleteOwnPendingOrders(const string reason)
                                   ticket, dirStr, reason,
                                   StringFormat("{\"ticket\":%I64u,\"reason\":\"%s\"}", ticket, BotBridge_JsonEscape(reason)));
       }
+      else
+      {
+         HandleTradeFailure("ORDER_DEL", g_trade.ResultRetcode());
+         if(TimeCurrent() < g_marketClosedRetryAt)
+            break;
+      }
    }
 }
 
-void CloseOwnPositions(const string reason)
+void CloseOwnPositions(const string reason, const datetime onlyOpenedBefore = 0, const bool losingOnly = false)
 {
+   if(!IsSymbolTradeReady())
+      return;
+
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
       if(ticket == 0) continue;
       if(PositionGetString(POSITION_SYMBOL) != _Symbol) continue;
       if((ulong)PositionGetInteger(POSITION_MAGIC) != InpMagicNumber) continue;
+      if(onlyOpenedBefore > 0 && (datetime)PositionGetInteger(POSITION_TIME) >= onlyOpenedBefore) continue;
+      double prof = PositionGetDouble(POSITION_PROFIT);
+      double swap = PositionGetDouble(POSITION_SWAP);
+      if(losingOnly && (prof + swap) > 0.0) continue;
       string dirStr = (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY) ? "BUY" : "SELL";
       double vol = PositionGetDouble(POSITION_VOLUME);
-      double prof = PositionGetDouble(POSITION_PROFIT);
       if(g_trade.PositionClose(ticket))
       {
          PrintFormat("[CLOSE OK] Ticket=%I64u closed (%s).", ticket, reason);
@@ -1197,6 +1404,12 @@ void CloseOwnPositions(const string reason)
                                   ticket, dirStr, reason,
                                   StringFormat("{\"ticket\":%I64u,\"volume\":%.2f,\"floating_pnl\":%.2f,\"reason\":\"%s\"}",
                                                ticket, vol, prof, BotBridge_JsonEscape(reason)));
+      }
+      else
+      {
+         HandleTradeFailure("POS_CLOSE", g_trade.ResultRetcode());
+         if(TimeCurrent() < g_marketClosedRetryAt)
+            break;
       }
    }
 }

@@ -58,3 +58,4 @@ InpAllowLiveTrading=false
 InpMagicNumber=730300
 InpTradeComment=MeanRev_H1_Swing
 InpShowChartHUD=true
+InpTesterEquityFile=mr_h1_swing_eq.csv

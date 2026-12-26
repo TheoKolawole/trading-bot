@@ -39,6 +39,9 @@ services:
       - ./session_range_breakout:/workspace/strategies/session_range_breakout:ro
       - ./donchian_turtle_breakout:/workspace/strategies/donchian_turtle_breakout:ro
       - ./bollinger_rsi_mean_reversion:/workspace/strategies/bollinger_rsi_mean_reversion:ro
+      - ./portfolio_meanrev:/workspace/strategies/portfolio_meanrev:ro
+      - ./apex_multi_asset:/workspace/strategies/apex_multi_asset:ro
+      - ./apex_multi_regime:/workspace/strategies/apex_multi_regime:ro
       - ./ict_forex:/workspace/strategies/ict_forex:ro
       - ./ict_futures:/workspace/strategies/ict_futures:ro
       # Optional custom broker mt5setup.exe folder

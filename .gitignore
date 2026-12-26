@@ -2,13 +2,18 @@
 .env
 .env.*
 !.env.example
+!.env.lab.example
 
 # Broker installers & compiled binaries
 *.exe
 *.ex5
 
-# Backups & logs
+# Backups, reports & Python caches
 backups/
+lab_reports/
+__pycache__/
+*.pyc
+.pytest_cache/
 *.log
 
 # OS / editor noise

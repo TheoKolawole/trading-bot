@@ -47,3 +47,4 @@ InpAllowLiveTrading=false
 InpMagicNumber=2050200
 InpTradeComment=MA_20_50_200
 InpShowChartHUD=true
+InpTesterEquityFile=ma_h4_option2_pullback_adx_equity.csv

@@ -4,6 +4,7 @@ Dockerfile text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
 .env.example text eol=lf
+.env.lab.example text eol=lf
 
 # MQL5 source & presets
 *.mq5 text

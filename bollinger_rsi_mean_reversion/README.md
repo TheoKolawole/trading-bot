@@ -30,10 +30,12 @@ Naive Bollinger/RSI bots lose money when they fade genuine breakouts, news spike
 
 ---
 
-## Included Presets (`presets/`)
+## Included Presets (`presets/`, 5 Total Presets)
 
 | Preset | Chart TF | Target Mode | Session | Best Pairs |
 | :--- | :---: | :--- | :--- | :--- |
 | `meanrev_m15_reentry_midband.set` | `M15` | Dynamic Middle Band (`20`-bar Time-Stop) | All day (excl. `23:00–01:00` rollover) | `EURUSDm`, `GBPUSDm`, `AUDUSDm`, `EURGBPm` |
 | `meanrev_h1_swing_range.set` | `H1` | Opposite Band (`2.2σ`) + Mid-Band Break-Even | Swing (`24`-bar Time-Stop) | `EURUSDm`, `EURGBPm`, `AUDNZDm`, `USDCHFm` |
 | `meanrev_m15_asian_quiet.set` | `M15` | Dynamic Middle Band + Auto-Flatten at `07:00` | `21:00–07:00` Pre-London Quiet Range | `EURUSDm`, `GBPUSDm`, `AUDUSDm` |
+| `meanrev_h1_fixed_rr15.set` | `H1` | **`MR_TP_FIXED_ATR` (`TP > SL`: `SL=1.30×ATR`, `TP=2.10×ATR`, `Magic 730301`, `0.25%` risk)** | All day (excl. `23:00–01:00` rollover) | `EURUSDm`, `EURGBPm`, `AUDNZDm`, `USDCHFm` |
+| `meanrev_h1_range_rr21.set` | `H1` | **`MR_TP_FIXED_ATR` (`2.15R`: `SL=1.30×ATR`, `TP=2.80×ATR`, `MaxHold=0`, `Magic 730302`, `0.22%` risk)** | All day (excl. `23:00–01:00` rollover) | `EURGBPm` |

@@ -4,9 +4,7 @@ Read this first. It gives the full picture of the repository. Per-strategy detai
 
 ## 1. What this project is
 
-A suite of **9 MQL5 Expert Advisors (EAs)** for MetaTrader 5 (forex, index CFDs, gold, and futures). They cover 6 strategy families. They run in a **Docker container** (Ubuntu 22.04 + WineHQ Staging + MT5 + Xvfb/x11vnc/noVNC) on a Linux VPS.
-
-There is no Python or Node application. Everything is MQL5 code plus shell and Docker glue.
+A suite of **15 trading MQL5 Expert Advisors** (+ `Dashboard_Bridge_EA`, **16 EAs total**) with **198 `.set` presets** (`197` trading + `1` Bridge) for MetaTrader 5 (forex, index CFDs, gold, and futures). They run in a **Docker container** (Ubuntu 22.04 + WineHQ Staging + MT5 + Xvfb/x11vnc/noVNC) on a Linux VPS, paired with a FastAPI Command Center (`dashboard/`) and headless Lab Strategy Tester tooling (`scripts/lab_tester/` + `tests/test_lab_tester.py`).
 
 Broker symbols seen in the presets and docs use an Exness-style suffix (e.g. `GBPUSDm`, `USDJPYm`).
 
@@ -28,39 +26,50 @@ trading-bot/
 ├── scripts/
 │   ├── setup_vps.sh          One-shot VPS bootstrap: installs Docker, writes .env, tunes limits, builds, deploys
 │   ├── deploy_eas.sh         Compiles EAs with MetaEditor and installs presets (all, or one folder as argument)
-│   └── backup_mt5.sh         Archives MT5 config, profiles, presets and logs
+│   ├── backup_mt5.sh         Archives MT5 config, profiles, presets and logs
+│   └── lab_tester/           Headless Lab Strategy Tester (`run_tester.py`, `parse_report.py`, `aggregate_portfolio.py`)
+├── tests/                    Python unit tests (`test_lab_tester.py`) for parser, runner & portfolio aggregator
 ├── installers/               Optional broker-specific mt5setup.exe
 ├── bridge/                   Dashboard_Bridge_EA (Magic 900001) + shared include/BotBridge/BotBridge.mqh
 ├── dashboard/                FastAPI + SQLite + WebSocket Command Center (Performance, EA Pause/Start, Trade Desk & Logs)
-├── ma_20_50_200/             MA_20_50_200_EA + MTF_TrendPullback_EA
-├── session_range_breakout/   SessionRangeBreakout_EA
-├── donchian_turtle_breakout/ DonchianTurtle_EA
-├── bollinger_rsi_mean_reversion/ BollingerRSI_MeanRev_EA
-├── ict_forex/                ICT_Forex_SilverBullet_EA + ICT_Forex_2022_EA + include/ICTForex/*.mqh
-└── ict_futures/              ICT_Futures_SilverBullet_EA + ICT_Futures_2022_EA + include/ICTFutures/*.mqh
+├── ma_20_50_200/             MA_20_50_200_EA + MTF_TrendPullback_EA + PortfolioMA_EA (48 presets)
+├── session_range_breakout/   SessionRangeBreakout_EA (19 presets)
+├── donchian_turtle_breakout/ DonchianTurtle_EA (8 presets)
+├── bollinger_rsi_mean_reversion/ BollingerRSI_MeanRev_EA (5 presets)
+├── portfolio_meanrev/        PortfolioMeanRev_EA + PortfolioBreakout_EA (41 presets)
+├── apex_multi_asset/         ApexMultiAsset_EA (10 presets)
+├── apex_multi_regime/        ApexMultiRegime_EA + ApexPortfolio_EA (52 presets)
+├── ict_forex/                ICT_Forex_SilverBullet_EA + ICT_Forex_2022_EA + include/ICTForex/*.mqh (8 presets)
+└── ict_futures/              ICT_Futures_SilverBullet_EA + ICT_Futures_2022_EA + include/ICTFutures/*.mqh (6 presets)
 ```
 
 Each strategy folder contains only strategy assets: `src/` (`.mq5` files), `presets/` (`.set` files), `README.md`, and optionally `include/` (shared `.mqh` modules). All Docker, Compose, and deploy/backup scripts live once at the repository root.
 
-## 3. EA catalogue
+## 3. EA catalogue (15 trading / 16 total)
 
-| EA | Magic | Regime | TFs | Presets (29 in total) |
+| EA | Magic | Regime | TFs | Presets (197 trading / 198 with Bridge) |
 |---|---|---|---|---|
-| `ma_20_50_200/src/MA_20_50_200_EA.mq5` (848 lines) | 2050200 | Trend crossover, triple alignment, pullback to MA (20/50/200) with an ADX filter | H1, H4 | eurusd_h1_default, h4_option1_crossover, h4_option2_pullback_adx |
-| `ma_20_50_200/src/MTF_TrendPullback_EA.mq5` (990) | 515200 | H1 trend (EMA stack, slope, ADX≥20) → M5/M15 trigger (pullback+RSI, LTF EMA cross, or hybrid) | M5, M15 | mtf_m15_h1_3pair, mtf_m15_h1_cross, mtf_m5_h1_single |
-| `session_range_breakout/src/SessionRangeBreakout_EA.mq5` (1198) | 710100 | Asian or pre-NY box → London/NY breakout (closed-bar or OCO stop orders) | M15 | london_m15_closed_breakout, london_m15_oco_stop_orders, ny_overlap_m15_breakout |
-| `donchian_turtle_breakout/src/DonchianTurtle_EA.mq5` (1025) | 720200 | Turtle System 1 (20/10) and System 2 (55/20), ATR units, pyramiding | H1, H4 | turtle_sys1_h1_single_unit, turtle_sys1_h4_pyramiding, turtle_sys2_h4_macro_trend |
-| `bollinger_rsi_mean_reversion/src/BollingerRSI_MeanRev_EA.mq5` (897) | 730300 | Bollinger + RSI mean reversion in low-ADX ranges | M15, H1 | meanrev_m15_reentry_midband, meanrev_h1_swing_range, meanrev_m15_asian_quiet |
-| `ict_forex/src/ICT_Forex_SilverBullet_EA.mq5` (v1.22) | 610200 | ICT Silver Bullet: 1-hour NY windows, Tue–Thu weekly profile, 17:00-NY PDH/PDL, confirmed MSS, smart news | M5, M15 | fx_sb_m5_london_nyam, fx_sb_m5_nyam_strict_liq, fx_sb_m5_retest_confirm, fx_sb_m5_eurusd_london_nyam_retest |
-| `ict_forex/src/ICT_Forex_2022_EA.mq5` (v1.22) | 620200 | ICT 2022: H1 EMA/Structure bias, Tue–Thu weekly profile, sweep → confirmed MSS → P/D FVG, unswept DOL, smart news | M5, M15 | fx_ict2022_m5_h1_default, fx_ict2022_m5_h1_retest, fx_ict2022_m15_h4_swing, fx_ict2022_m5_neutral_kz |
-| `ict_futures/src/ICT_Futures_SilverBullet_EA.mq5` (v1.22) | 630200 | Futures/Indices ICT Silver Bullet (Handles/Ticks, Tue–Thu profile, same-day ONH/ONL & 09:30 OR, EOD flatten) | M5, M15 | fut_sb_nq_ustec_m5_retest, fut_sb_es_us500_m5_retest, fut_sb_gold_xau_m5_retest |
-| `ict_futures/src/ICT_Futures_2022_EA.mq5` (v1.22) | 640200 | Futures/Indices ICT 2022 (H1 EMA/Structure, Tue–Thu profile, ONH/ONL, 09:30 OR, Skip Lunch, EOD flatten, smart news) | M5, M15 | fut_ict2022_nq_ustec_m5_retest, fut_ict2022_es_us500_m5_retest, fut_ict2022_gold_xau_m5_retest |
-| `bridge/src/Dashboard_Bridge_EA.mq5` | 900001 | Live MT5 ↔ Web Dashboard Bridge (1s state, MFE/MAE, deal history, Pause/Start, Manual Trade Desk) | Any | bridge_default |
+| `ma_20_50_200/src/MA_20_50_200_EA.mq5` | 2050200–2050202 | Trend crossover, triple alignment, pullback to MA (20/50/200) with ADX filter | H1, H4 | `5` presets (`eurusd_h1_default`, `h4_option1_crossover`, `h4_option2_pullback_adx`, `ma_h1_pullback_rr2`, `ma_h1_trend_rr2`) |
+| `ma_20_50_200/src/MTF_TrendPullback_EA.mq5` | 515200–515203 | H1 trend (EMA stack, slope, ADX≥20) → M5/M15 trigger (pullback+RSI, LTF EMA cross, or hybrid) | M5, M15 | `6` presets (`mtf_m15_h1_3pair`, `mtf_m15_h1_cross`, `mtf_m5_h1_single`, `mtf_m15_h1_cross_rr2`, `mtf_m15_h1_rr2`, `mtf_h1_h4_cross_rr22`) |
+| `ma_20_50_200/src/PortfolioMA_EA.mq5` | 2050211–2050247 | Native multi-symbol H1/H4/D1 20/50/200 EMA crossover & pullback portfolio (`.mq5` base `2050210`) | M15, M30, H1 | `37` presets (`pma_*`, incl. frozen IS `pma_h1_top6_r20_rr24`) |
+| `session_range_breakout/src/SessionRangeBreakout_EA.mq5` | 710100–710116 | Asian or pre-NY box → London/NY breakout (closed-bar or OCO stop orders) | M15 | `19` presets (`london_*`, `ny_*`, `srb_*`, incl. frozen IS `srb_ny_ustec_pure_rr22`) |
+| `donchian_turtle_breakout/src/DonchianTurtle_EA.mq5` | 720200–720205 | Turtle System 1 (20/10) and System 2 (55/20), ATR units, pyramiding | H1, H4 | `8` presets (`turtle_*`) |
+| `bollinger_rsi_mean_reversion/src/BollingerRSI_MeanRev_EA.mq5` | 730300–730302 | Bollinger + RSI mean reversion in low-ADX ranges | M15, H1 | `5` presets (`meanrev_*`) |
+| `portfolio_meanrev/src/PortfolioMeanRev_EA.mq5` | 740400–740437 | Native multi-symbol BB/RSI + sweep-in-trend + H1 trend pullback, currency/global caps, calibrated R:R | M15, M30, H1 | `26` presets (`portfolio_mr_*`, `pmr_*`, incl. frozen IS `pmr_h1_gbpusd_pb_rr22`, `pmr_m30_sweep_top5_rr23`, `pmr_h1_sweep_top4_rr23`) |
+| `portfolio_meanrev/src/PortfolioBreakout_EA.mq5` | 740410–740431 | Native multi-symbol Keltner/BB squeeze breakout with HTF ADX/EMA alignment | M30, H1 | `15` presets (`pbrk_*`, incl. frozen IS `pbrk_m30_sqz_xau_day_rr24`) |
+| `apex_multi_asset/src/ApexMultiAsset_EA.mq5` | 750500–750509 | Multi-asset 4-sleeve (XAU rebound, US500/USTEC WPR, NY Flush, Asian Fade) | H1, H4 | `10` presets (`apex_*`) |
+| `apex_multi_regime/src/ApexMultiRegime_EA.mq5` (v2.30) | 750600–750636 | Multi-regime 5-sleeve: XAU rebound, D1/H4 index pullbacks, vol-gated MR, D1 CS-PB | H1, H4, D1 | `37` presets (`amr_*`, incl. frozen IS `amr_gold_18_21_wpr80_rr23`, `amr_jp225_d1_pure_rr22`) |
+| `apex_multi_regime/src/ApexPortfolio_EA.mq5` (v1.11) | 750700–750714 | Consolidated `TP > SL` multi-asset portfolio (FX Trend, CS-PB, Gold, Indices H4, NY Breakout) | M15, H1, H4 | `15` presets (`ap_*`) |
+| `ict_forex/src/ICT_Forex_SilverBullet_EA.mq5` (v1.22) | 610200 | ICT Silver Bullet: 1-hour NY windows, Tue–Thu weekly profile, 17:00-NY PDH/PDL, confirmed MSS, smart news | M5, M15 | `4` `fx_sb_*` presets |
+| `ict_forex/src/ICT_Forex_2022_EA.mq5` (v1.22) | 620200 | ICT 2022: H1 EMA/Structure bias, Tue–Thu weekly profile, sweep → confirmed MSS → P/D FVG, unswept DOL, smart news | M5, M15 | `4` `fx_ict2022_*` presets |
+| `ict_futures/src/ICT_Futures_SilverBullet_EA.mq5` (v1.22) | 630200 | Futures/Indices ICT Silver Bullet (Handles/Ticks, Tue–Thu profile, same-day ONH/ONL & 09:30 OR, EOD flatten) | M5, M15 | `3` `fut_sb_*` presets |
+| `ict_futures/src/ICT_Futures_2022_EA.mq5` (v1.22) | 640200 | Futures/Indices ICT 2022 (H1 EMA/Structure, Tue–Thu profile, ONH/ONL, 09:30 OR, Skip Lunch, EOD flatten, smart news) | M5, M15 | `3` `fut_ict2022_*` presets |
+| `bridge/src/Dashboard_Bridge_EA.mq5` | 900001 | Live MT5 ↔ Web Dashboard Bridge (1s state, MFE/MAE, deal history, Pause/Start, Manual Trade Desk) | Any | `1` preset (`bridge_default`) |
 
-**Magic numbers must stay unique.** This is what lets all 9 EAs share one account without managing each other's positions. Never reuse one. Every EA filters positions and orders by its own magic number.
+**Magic numbers must stay unique.** This is what lets all 16 EAs share one account without managing each other's positions. Never reuse one. Every EA filters positions and orders by its own magic number.
 
 ### Shared Dashboard Bridge (`bridge/include/BotBridge/BotBridge.mqh`)
-- Imported by all 9 trading EAs + `Dashboard_Bridge_EA.mq5`. Automatically installs via `scripts/deploy_eas.sh` into `MQL5/Include/BotBridge/`.
+- Imported by all 15 trading EAs + `Dashboard_Bridge_EA.mq5`. Automatically installs via `scripts/deploy_eas.sh` into `MQL5/Include/BotBridge/`.
 - Zero-overhead no-op in MT5 Strategy Tester / Optimization so backtests are never paused or polluted by live controls.
 - Provides persisted Pause/Resume (`GlobalVariable` + `Common\Files\trading_bridge\control_state.txt`), 15s heartbeats, and structured JSONL signal/skip/fill logging (`Common\Files\trading_bridge\events\events_YYYYMMDD.jsonl`).
 
@@ -94,11 +103,17 @@ Target environment: Linux x86_64 VPS (4 vCPU / 8 GB recommended, 2 / 4 GB minimu
 ```bash
 cp .env.example .env              # set VNC_PASSWORD, limits; chmod 600
 docker compose up -d --build
-./scripts/deploy_eas.sh                          # compile all 9 and install 29 presets
+./scripts/deploy_eas.sh                          # compile all 15 trading EAs (+ Bridge, 16 total) and install 198 presets
 ./scripts/deploy_eas.sh session_range_breakout   # one strategy only
 ```
 
 Or use `./scripts/setup_vps.sh`, which does all of this and auto-tunes CPU/RAM.
+
+### Lab Strategy Tester Automation (`scripts/lab_tester/` & `tests/test_lab_tester.py`)
+- `scripts/lab_tester/run_tester.py`: Fail-closed headless MT5 Strategy Tester runner (`CONTAINER_NAME=forex-mt5-lab` enforced, `flock`-serialized inside `/config/mt5_tester_work`, never touches `forex-mt5-suite`).
+- `scripts/lab_tester/parse_report.py`: Parses UTF-16LE/UTF-8 MT5 HTML reports, verifies `History Quality >= 99%` and exact date ranges, and reconstructs FIFO position-level winrate, payoff ratio, trades/month, PF, and per-symbol metrics.
+- `scripts/lab_tester/aggregate_portfolio.py`: Aggregates multi-run equity CSVs (`InpTesterEquityFile`) and HTML reports chronologically, enforcing `--tp-gt-sl-mode --min-payoff 1.80 --min-trades-per-month 10.0 --min-pf 1.90` and drawdown limits.
+- `tests/test_lab_tester.py`: Python `unittest` suite validating `parse_report.py`, `aggregate_portfolio.py`, and `run_tester.py`.
 
 Runtime facts:
 - Container `forex-mt5-suite`, volume `forex_mt5_suite_data` mounted at `/config`. It holds the Wine prefix, MT5 and the broker login, so it must persist.

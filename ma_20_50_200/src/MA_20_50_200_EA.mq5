@@ -69,12 +69,12 @@ input double             InpFixedSLPips           = 30.0;                  // Fi
 input double             InpFixedTPPips           = 60.0;                  // Fixed Take Profit (Pips)
 input ENUM_TRAIL_MODE    InpTrailMode             = TRAIL_ATR;             // Break-Even & Trailing Unit Mode
 input bool               InpUseBreakEven          = false;                 // Enable Break-Even Stop
-input double             InpBreakEvenTriggerATR   = 1.5;                   // Break-Even Trigger (ATR multiple)
+input double             InpBreakEvenTriggerATR   = 2.5;                   // Break-Even Trigger (ATR multiple)
 input double             InpBreakEvenLockATR      = 0.15;                  // Break-Even Locked Profit (ATR multiple)
 input double             InpBreakEvenTriggerPips  = 20.0;                  // Break-Even Trigger (Fixed Pips)
 input double             InpBreakEvenLockPips     = 2.0;                   // Break-Even Locked Profit (Fixed Pips)
-input bool               InpUseTrailingStop       = true;                  // Enable Trailing Stop
-input double             InpTrailStartATR         = 2.0;                   // Trailing Activation Profit (ATR multiple)
+input bool               InpUseTrailingStop       = false;                 // Enable Trailing Stop
+input double             InpTrailStartATR         = 4.0;                   // Trailing Activation Profit (ATR multiple)
 input double             InpTrailDistATR          = 1.5;                   // Trailing Stop Distance (ATR multiple)
 input double             InpTrailStepATR          = 0.25;                  // Minimum Trail Step (ATR multiple)
 input double             InpTrailingStopPips      = 25.0;                  // Trailing Stop Distance (Fixed Pips)
@@ -99,6 +99,7 @@ input bool               InpAllowLiveTrading      = false;                 // SA
 input ulong              InpMagicNumber           = 2050200;               // EA Magic Number
 input string             InpTradeComment          = "MA_20_50_200";        // Order Comment
 input bool               InpShowChartHUD          = true;                  // Display Status HUD on Chart
+input string             InpTesterEquityFile      = "";                    // Strategy Tester Equity CSV (Empty = Off)
 
 //+------------------------------------------------------------------+
 //| Global State                                                     |
@@ -116,6 +117,12 @@ datetime g_lastEntryBarTime = 0;
 double   g_lastATR          = 0.0;
 double   g_pipSize          = 0.0;
 bool     g_dailyHalted      = false;
+int      g_eqCsvHandle      = INVALID_HANDLE;
+datetime g_lastEqBarTime    = 0;
+datetime g_lastOrderFailLog = 0;
+datetime g_lastModifyFailLog= 0;
+datetime g_lastCloseFailLog = 0;
+datetime g_lastClosedBarM15 = 0;
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                   |
@@ -173,10 +180,8 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
    }
 
-   // 3. Pip size calculation (5-digit and 3-digit JPY brokers use 10 * _Point per pip)
-   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
-   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
-   g_pipSize = (digits == 3 || digits == 5) ? (point * 10.0) : point;
+   // 3. Smart pip / handle unit size for FX, Gold & Indices
+   g_pipSize = BotBridge_PipSize(_Symbol);
 
    // 4. Configure CTrade
    g_trade.SetExpertMagicNumber(InpMagicNumber);
@@ -202,6 +207,34 @@ int OnInit()
 
    // Record current bar time so attaching mid-bar does not trigger on stale bar [1]
    g_lastBarTime = iTime(_Symbol, _Period, 0);
+
+   // Strategy Tester 15m-bucket equity CSV export (disabled when empty or optimizing)
+   g_eqCsvHandle = INVALID_HANDLE;
+   g_lastEqBarTime = 0;
+   if(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) && StringLen(InpTesterEquityFile) > 0)
+   {
+      g_eqCsvHandle = FileOpen(InpTesterEquityFile, FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
+      if(g_eqCsvHandle != INVALID_HANDLE)
+      {
+         FileWrite(g_eqCsvHandle, "time", "balance", "equity");
+         datetime initT = TimeCurrent();
+         if(initT > 0)
+         {
+            datetime initBucket = (initT / 900) * 900;
+            if(initBucket > 0)
+            {
+               g_lastEqBarTime = initBucket;
+               FileWrite(g_eqCsvHandle, TimeToString(initBucket, TIME_DATE | TIME_MINUTES),
+                         DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+                         DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+            }
+         }
+         EventSetTimer(60);
+      }
+      else
+         PrintFormat("[TESTER WARN] Cannot open equity CSV '%s' (err=%d)", InpTesterEquityFile, GetLastError());
+   }
+
    BotBridge_SyncControlFromDisk(false);
    BotBridge_Heartbeat(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
                        "ACTIVE", InpTradeComment, GetCurrentSpreadPips(), 0.0, true);
@@ -231,6 +264,18 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
+   if(g_eqCsvHandle != INVALID_HANDLE)
+   {
+      EventKillTimer();
+      datetime finalT = TimeCurrent();
+      if(finalT > g_lastEqBarTime)
+         FileWrite(g_eqCsvHandle, TimeToString(finalT, TIME_DATE | TIME_MINUTES),
+                   DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+                   DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+      FileFlush(g_eqCsvHandle);
+      FileClose(g_eqCsvHandle);
+      g_eqCsvHandle = INVALID_HANDLE;
+   }
    ReleaseIndicators();
    if(!MQLInfoInteger(MQL_OPTIMIZATION))
       Comment("");
@@ -238,6 +283,39 @@ void OnDeinit(const int reason)
                           StringFormat("%s stopped (reason=%d)", InpTradeComment, reason),
                           StringFormat("{\"deinit_reason\":%d}", reason));
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
+}
+
+//+------------------------------------------------------------------+
+//| Record Strategy Tester 15m-bucket balance & equity CSV           |
+//+------------------------------------------------------------------+
+void RecordTesterEquity()
+{
+   if(g_eqCsvHandle == INVALID_HANDLE) return;
+   datetime nowT = TimeCurrent();
+   if(nowT <= 0) return;
+   datetime bucket = (nowT / 900) * 900;
+   if(bucket == 0 || bucket <= g_lastEqBarTime) return;
+   g_lastEqBarTime = bucket;
+   FileWrite(g_eqCsvHandle, TimeToString(bucket, TIME_DATE | TIME_MINUTES),
+             DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+             DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+}
+
+//+------------------------------------------------------------------+
+//| Verify full trade mode and fresh symbol tick                     |
+//+------------------------------------------------------------------+
+bool IsQuoteFreshAndTradable(MqlTick &outTick)
+{
+   if(SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) != SYMBOL_TRADE_MODE_FULL)
+      return(false);
+   if(!SymbolInfoTick(_Symbol, outTick))
+      return(false);
+   datetime nowT = TimeCurrent();
+   if(outTick.time > 0 && (nowT - outTick.time) > 300)
+      return(false);
+   if(outTick.ask <= 0.0 || outTick.bid <= 0.0 || outTick.ask < outTick.bid)
+      return(false);
+   return(true);
 }
 
 //+------------------------------------------------------------------+
@@ -257,6 +335,8 @@ void ReleaseIndicators()
 //+------------------------------------------------------------------+
 void OnTick()
 {
+   RecordTesterEquity();
+
    // Ensure enough historical bars are loaded
    if(Bars(_Symbol, _Period) < InpTrendPeriod + 5)
       return;
@@ -296,6 +376,11 @@ void OnTick()
       BotBridge_Heartbeat(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
                           (g_dailyHalted ? "HALTED" : "ACTIVE"), InpTradeComment,
                           GetCurrentSpreadPips(), g_lastATR);
+}
+
+void OnTimer()
+{
+   RecordTesterEquity();
 }
 
 //+------------------------------------------------------------------+
@@ -544,12 +629,13 @@ int EvaluateEntrySignal(const double &fast[], const double &slow[], const double
 bool ExecuteEntry(const int signal, const double lots, const double slDist, const double tpDist,
                   const string featuresJson = "{}")
 {
-   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
-   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
-
-   if(ask <= 0.0 || bid <= 0.0)
+   MqlTick tick;
+   if(!IsQuoteFreshAndTradable(tick))
       return(false);
+
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   double ask = tick.ask;
+   double bid = tick.bid;
 
    ENUM_ORDER_TYPE orderType = (signal > 0) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
    double entryPrice = (signal > 0) ? ask : bid;
@@ -574,6 +660,7 @@ bool ExecuteEntry(const int signal, const double lots, const double slDist, cons
       return(false);
    }
 
+   g_trade.SetTypeFillingBySymbol(_Symbol);
    bool ok = false;
    if(signal > 0)
       ok = g_trade.Buy(lots, _Symbol, ask, slPrice, tpPrice, InpTradeComment);
@@ -584,8 +671,8 @@ bool ExecuteEntry(const int signal, const double lots, const double slDist, cons
    {
       ulong tk = (g_trade.ResultOrder() > 0) ? g_trade.ResultOrder() : g_trade.ResultDeal();
       double fillP = (g_trade.ResultPrice() > 0.0) ? g_trade.ResultPrice() : entryPrice;
-      PrintFormat("[ORDER OK] %s %.2f %s @ %.5f | SL=%.5f | TP=%.5f | Retcode=%u (%s)",
-                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, fillP, slPrice, tpPrice,
+      PrintFormat("[ORDER OK] %s %.2f %s @ %.*f | SL=%.*f | TP=%.*f | Retcode=%u (%s)",
+                  (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, digits, fillP, digits, slPrice, digits, tpPrice,
                   g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
       BotBridge_LogTradeOpen(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, tk,
                              (signal > 0 ? "BUY" : "SELL"), lots, entryPrice, fillP, slPrice, tpPrice,
@@ -593,12 +680,25 @@ bool ExecuteEntry(const int signal, const double lots, const double slDist, cons
       return(true);
    }
 
+   uint rc = g_trade.ResultRetcode();
+   if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_PRICE_OFF || rc == TRADE_RETCODE_NO_CHANGES)
+   {
+      datetime nowT = TimeCurrent();
+      if((nowT - g_lastOrderFailLog) >= 3600)
+      {
+         g_lastOrderFailLog = nowT;
+         PrintFormat("[ORDER SKIP] %s %.2f %s | Retcode=%u (%s)",
+                     (signal > 0 ? "BUY" : "SELL"), lots, _Symbol, rc, g_trade.ResultRetcodeDescription());
+      }
+      return(false);
+   }
+
    PrintFormat("[ORDER FAILED] %s %.2f %s | Retcode=%u (%s) | LastError=%d",
                (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
-               g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError());
+               rc, g_trade.ResultRetcodeDescription(), GetLastError());
    BotBridge_LogOrderError(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period,
                            (signal > 0 ? "BUY" : "SELL"),
-                           g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                           rc, g_trade.ResultRetcodeDescription(), GetLastError(),
                            entryPrice, lots, slPrice, tpPrice, InpTradeComment);
    return(false);
 }
@@ -686,6 +786,14 @@ void ManageOpenPositions()
    if(total == 0)
       return;
 
+   datetime m15Bar = iTime(_Symbol, PERIOD_M15, 0);
+   if(g_lastClosedBarM15 != 0 && m15Bar == g_lastClosedBarM15)
+      return;
+
+   MqlTick tick;
+   if(!IsQuoteFreshAndTradable(tick))
+      return;
+
    // Ensure we have current closed-bar ATR when using ATR-scaled management
    double atrDist = g_lastATR;
    if(InpTrailMode == TRAIL_ATR && atrDist <= 0.0)
@@ -708,8 +816,8 @@ void ManageOpenPositions()
    double trailStepDist  = (InpTrailMode == TRAIL_ATR) ? (atrDist * InpTrailStepATR)        : (InpTrailingStepPips * g_pipSize);
 
    int digits     = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
-   double ask     = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
-   double bid     = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask     = tick.ask;
+   double bid     = tick.bid;
    double minStop = GetBrokerMinStopDistance();
    double freeze  = SymbolInfoInteger(_Symbol, SYMBOL_TRADE_FREEZE_LEVEL) * SymbolInfoDouble(_Symbol, SYMBOL_POINT);
 
@@ -751,12 +859,36 @@ void ManageOpenPositions()
          {
             if(g_trade.PositionModify(ticket, newSL, currentTP))
             {
-               PrintFormat("[MODIFY OK] Ticket=%I64u BUY SL moved %.5f -> %.5f", ticket, currentSL, newSL);
+               PrintFormat("[MODIFY OK] Ticket=%I64u BUY SL moved %.*f -> %.*f", ticket, digits, currentSL, digits, newSL);
                BotBridge_LogTradeManage(isTrailMove ? "TRADE_TRAIL_MOVED" : (isBEMove ? "TRADE_BE_MOVED" : "TRADE_SL_MOVED"),
                                         InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, ticket, "BUY",
                                         StringFormat("SL %.*f -> %.*f", digits, currentSL, digits, newSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"atr\":%.*f}",
                                                      ticket, digits, currentSL, digits, newSL, digits, atrDist));
+            }
+            else
+            {
+               uint rc = g_trade.ResultRetcode();
+               if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_PRICE_OFF)
+               {
+                  g_lastClosedBarM15 = m15Bar;
+                  datetime nowT = TimeCurrent();
+                  if((nowT - g_lastModifyFailLog) >= 3600)
+                  {
+                     g_lastModifyFailLog = nowT;
+                     PrintFormat("[MODIFY SKIP] Ticket=%I64u BUY rc=%u (%s)", ticket, rc, g_trade.ResultRetcodeDescription());
+                  }
+                  break;
+               }
+               else if(rc != TRADE_RETCODE_NO_CHANGES)
+               {
+                  datetime nowT = TimeCurrent();
+                  if((nowT - g_lastModifyFailLog) >= 3600)
+                  {
+                     g_lastModifyFailLog = nowT;
+                     PrintFormat("[MODIFY WARN] Ticket=%I64u BUY rc=%u (%s)", ticket, rc, g_trade.ResultRetcodeDescription());
+                  }
+               }
             }
          }
       }
@@ -786,12 +918,36 @@ void ManageOpenPositions()
          {
             if(g_trade.PositionModify(ticket, newSL, currentTP))
             {
-               PrintFormat("[MODIFY OK] Ticket=%I64u SELL SL moved %.5f -> %.5f", ticket, currentSL, newSL);
+               PrintFormat("[MODIFY OK] Ticket=%I64u SELL SL moved %.*f -> %.*f", ticket, digits, currentSL, digits, newSL);
                BotBridge_LogTradeManage(isTrailMove ? "TRADE_TRAIL_MOVED" : (isBEMove ? "TRADE_BE_MOVED" : "TRADE_SL_MOVED"),
                                         InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, ticket, "SELL",
                                         StringFormat("SL %.*f -> %.*f", digits, currentSL, digits, newSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"atr\":%.*f}",
                                                      ticket, digits, currentSL, digits, newSL, digits, atrDist));
+            }
+            else
+            {
+               uint rc = g_trade.ResultRetcode();
+               if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_PRICE_OFF)
+               {
+                  g_lastClosedBarM15 = m15Bar;
+                  datetime nowT = TimeCurrent();
+                  if((nowT - g_lastModifyFailLog) >= 3600)
+                  {
+                     g_lastModifyFailLog = nowT;
+                     PrintFormat("[MODIFY SKIP] Ticket=%I64u SELL rc=%u (%s)", ticket, rc, g_trade.ResultRetcodeDescription());
+                  }
+                  break;
+               }
+               else if(rc != TRADE_RETCODE_NO_CHANGES)
+               {
+                  datetime nowT = TimeCurrent();
+                  if((nowT - g_lastModifyFailLog) >= 3600)
+                  {
+                     g_lastModifyFailLog = nowT;
+                     PrintFormat("[MODIFY WARN] Ticket=%I64u SELL rc=%u (%s)", ticket, rc, g_trade.ResultRetcodeDescription());
+                  }
+               }
             }
          }
       }
@@ -803,6 +959,15 @@ void ManageOpenPositions()
 //+------------------------------------------------------------------+
 void CloseSymbolPositions(const ENUM_POSITION_TYPE targetType, const string reason)
 {
+   datetime m15Bar = iTime(_Symbol, PERIOD_M15, 0);
+   if(g_lastClosedBarM15 != 0 && m15Bar == g_lastClosedBarM15)
+      return;
+
+   MqlTick tick;
+   if(!IsQuoteFreshAndTradable(tick))
+      return;
+
+   g_trade.SetTypeFillingBySymbol(_Symbol);
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
@@ -824,10 +989,23 @@ void CloseSymbolPositions(const ENUM_POSITION_TYPE targetType, const string reas
       }
       else
       {
+         uint rc = g_trade.ResultRetcode();
+         if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_PRICE_OFF)
+         {
+            g_lastClosedBarM15 = m15Bar;
+            datetime nowT = TimeCurrent();
+            if((nowT - g_lastCloseFailLog) >= 3600)
+            {
+               g_lastCloseFailLog = nowT;
+               PrintFormat("[CLOSE SKIP] Ticket=%I64u | Retcode=%u (%s)",
+                           ticket, rc, g_trade.ResultRetcodeDescription());
+            }
+            break;
+         }
          PrintFormat("[CLOSE FAILED] Ticket=%I64u | Retcode=%u (%s)",
-                     ticket, g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
+                     ticket, rc, g_trade.ResultRetcodeDescription());
          BotBridge_LogOrderError(InpMagicNumber, "MA_20_50_200_EA", _Symbol, _Period, dirStr,
-                                 g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
+                                 rc, g_trade.ResultRetcodeDescription(), GetLastError(),
                                  0.0, vol, 0.0, 0.0, "SIGNAL_EXIT: " + reason);
       }
    }
@@ -949,14 +1127,16 @@ void UpdateChartHUD()
    double dailyPnLPct = 0.0;
    IsDailyLossLimitHit(dailyPnLPct);
 
+   int digits = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    string accType = (AccountInfoInteger(ACCOUNT_TRADE_MODE) == ACCOUNT_TRADE_MODE_REAL) ? "LIVE" : "DEMO/TEST";
    string hud = StringFormat(
       "%s v1.10 [%s] | %s %s (%s)\n"
-      "MA(%d/%d/%d): %.5f / %.5f / %.5f\n"
+      "MA(%d/%d/%d): %.*f / %.*f / %.*f\n"
       "ATR(%d): %.1f pips | ADX(%d): %.1f (min %.1f) | Spread: %.1f pips\n"
       "Open Positions: %d | Daily P&L: %.2f%% %s",
       InpTradeComment, accType, _Symbol, EnumToString(_Period), EnumToString(InpEntryMode),
-      InpFastPeriod, InpSlowPeriod, InpTrendPeriod, fast[1], slow[1], trend[1],
+      InpFastPeriod, InpSlowPeriod, InpTrendPeriod,
+      digits, fast[1], digits, slow[1], digits, trend[1],
       InpATRPeriod, (g_pipSize > 0.0 ? atr[1] / g_pipSize : 0.0),
       InpADXPeriod, adx[1], InpMinADX, GetCurrentSpreadPips(),
       CountOwnPositions(), dailyPnLPct, (BotBridge_IsPaused(InpMagicNumber) ? "[PAUSED BY DASHBOARD]" : (g_dailyHalted ? "[HALTED]" : "[ACTIVE]"))

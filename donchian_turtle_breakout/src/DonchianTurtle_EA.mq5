@@ -64,6 +64,7 @@ input bool               InpUseMacroMAFilter         = true;                  //
 input ENUM_TIMEFRAMES    InpMacroMATF                = PERIOD_CURRENT;        // Macro Trend MA Timeframe
 input int                InpMacroMAPeriod            = 200;                   // Macro Trend MA Period
 input ENUM_MA_METHOD     InpMacroMAMethod            = MODE_EMA;              // Macro Trend MA Method
+input bool               InpMacroUseH4EMA            = false;                 // Also Require H4 EMA20 > EMA50 & H4 Close > EMA50
 input bool               InpUseADXFilter             = true;                  // Require ADX Momentum on Breakout
 input int                InpADXPeriod                = 14;                    // ADX Period
 input double             InpMinADX                   = 20.0;                  // Minimum ADX
@@ -71,6 +72,8 @@ input bool               InpRequireRisingADX         = false;                 //
 input bool               InpUseATRExpansion          = true;                  // Require Expanding Volatility (ATR > Baseline)
 input int                InpATRBaselineBars          = 25;                    // ATR Baseline Averaging Window (Bars)
 input double             InpMinATRRatio              = 1.00;                  // Minimum Current ATR / Baseline ATR Ratio
+input bool               InpUseATRCompression        = false;                 // Require Volatility Compression Before Breakout (ATR[2]/Avg)
+input double             InpMaxATRCompressionRatio   = 0.90;                  // Max Prior ATR[2] / Baseline ATR Ratio
 input double             InpMinBreakoutBodyATR       = 0.25;                  // Bar-Close Mode: Min Breakout Body (x N, 0 = Off)
 input int                InpCooldownBars             = 3;                     // Min Bars After Full Exit Before Re-Entry
 
@@ -96,6 +99,7 @@ input bool               InpAllowLiveTrading         = false;                 //
 input ulong              InpMagicNumber              = 720200;                // EA Magic Number
 input string             InpTradeComment             = "Turtle_Donchian";     // Order Comment
 input bool               InpShowChartHUD             = true;                  // Display Status HUD on Chart
+input string             InpTesterEquityFile         = "";                    // Strategy Tester Equity CSV (15m Bucket)
 
 //+------------------------------------------------------------------+
 //| Global State                                                     |
@@ -104,6 +108,8 @@ CTrade   g_trade;
 int      g_hATR     = INVALID_HANDLE;
 int      g_hADX     = INVALID_HANDLE;
 int      g_hMacroMA = INVALID_HANDLE;
+int      g_hH4Fast  = INVALID_HANDLE;
+int      g_hH4Slow  = INVALID_HANDLE;
 
 int      g_entryPeriod = 20;
 int      g_exitPeriod  = 10;
@@ -116,6 +122,11 @@ datetime g_skippedWinnerDealTs = 0;
 double   g_lastN               = 0.0;
 double   g_pipSize             = 0.0;
 bool     g_dailyHalted         = false;
+int      g_eqCsvHandle         = INVALID_HANDLE;
+datetime g_lastEqBucket        = 0;
+datetime g_marketClosedRetryAt = 0;
+datetime g_lastMarketClosedLog = 0;
+string   g_pendingExitReason   = "";
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                   |
@@ -156,9 +167,9 @@ int OnInit()
       Print("[CONFIG ERROR] InpFailsafePeriod must be >= EntryPeriod.");
       return(INIT_PARAMETERS_INCORRECT);
    }
-   if(InpATRPeriod <= 0 || InpStopATRMult <= 0.0)
+   if(InpATRPeriod <= 0 || InpStopATRMult <= 0.0 || InpTPATRMult < 0.0)
    {
-      Print("[CONFIG ERROR] InpATRPeriod and InpStopATRMult must be > 0.");
+      Print("[CONFIG ERROR] InpATRPeriod and InpStopATRMult must be > 0, InpTPATRMult >= 0.");
       return(INIT_PARAMETERS_INCORRECT);
    }
    if(InpMaxUnits < 1 || InpMaxUnits > 4 || InpPyramidStepATR <= 0.0)
@@ -177,9 +188,7 @@ int OnInit()
       return(INIT_PARAMETERS_INCORRECT);
    }
 
-   int digits   = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
-   double point = SymbolInfoDouble(_Symbol, SYMBOL_POINT);
-   g_pipSize    = (digits == 3 || digits == 5) ? (point * 10.0) : point;
+   g_pipSize = BotBridge_PipSize(_Symbol);
 
    g_trade.SetExpertMagicNumber(InpMagicNumber);
    g_trade.SetDeviationInPoints(InpMaxSlippagePoints);
@@ -189,12 +198,32 @@ int OnInit()
    g_hATR     = iATR(_Symbol, _Period, InpATRPeriod);
    g_hADX     = iADX(_Symbol, _Period, InpADXPeriod);
    g_hMacroMA = iMA(_Symbol, InpMacroMATF, InpMacroMAPeriod, 0, InpMacroMAMethod, PRICE_CLOSE);
+   if(InpMacroUseH4EMA)
+   {
+      g_hH4Fast = iMA(_Symbol, PERIOD_H4, 20, 0, MODE_EMA, PRICE_CLOSE);
+      g_hH4Slow = iMA(_Symbol, PERIOD_H4, 50, 0, MODE_EMA, PRICE_CLOSE);
+   }
 
-   if(g_hATR == INVALID_HANDLE || g_hADX == INVALID_HANDLE || g_hMacroMA == INVALID_HANDLE)
+   if(g_hATR == INVALID_HANDLE || g_hADX == INVALID_HANDLE || g_hMacroMA == INVALID_HANDLE ||
+      (InpMacroUseH4EMA && (g_hH4Fast == INVALID_HANDLE || g_hH4Slow == INVALID_HANDLE)))
    {
       PrintFormat("[INIT ERROR] Failed to create indicator handles. LastError=%d", GetLastError());
       ReleaseIndicators();
       return(INIT_FAILED);
+   }
+
+   g_eqCsvHandle         = INVALID_HANDLE;
+   g_lastEqBucket        = 0;
+   g_marketClosedRetryAt = 0;
+   g_lastMarketClosedLog = 0;
+   g_pendingExitReason   = "";
+   if(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) && StringLen(InpTesterEquityFile) > 0)
+   {
+      g_eqCsvHandle = FileOpen(InpTesterEquityFile, FILE_WRITE | FILE_CSV | FILE_ANSI, ',');
+      if(g_eqCsvHandle != INVALID_HANDLE)
+         FileWrite(g_eqCsvHandle, "time", "balance", "equity");
+      else
+         PrintFormat("[TESTER WARN] Cannot open equity CSV '%s' (err=%d)", InpTesterEquityFile, GetLastError());
    }
 
    g_lastBarTime = iTime(_Symbol, _Period, 0);
@@ -226,6 +255,17 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
+   if(g_eqCsvHandle != INVALID_HANDLE)
+   {
+      datetime finalT = TimeCurrent();
+      if(finalT > g_lastEqBucket)
+         FileWrite(g_eqCsvHandle, TimeToString(finalT, TIME_DATE | TIME_MINUTES),
+                   DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+                   DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+      FileFlush(g_eqCsvHandle);
+      FileClose(g_eqCsvHandle);
+      g_eqCsvHandle = INVALID_HANDLE;
+   }
    ReleaseIndicators();
    if(!MQLInfoInteger(MQL_OPTIMIZATION))
    {
@@ -238,11 +278,74 @@ void OnDeinit(const int reason)
    PrintFormat("[DEINIT] %s stopped. Reason=%d", InpTradeComment, reason);
 }
 
+//+------------------------------------------------------------------+
+//| Tester equity sampler (15m clock buckets) & trade readiness      |
+//+------------------------------------------------------------------+
+void RecordTesterEquityIfNewBucket()
+{
+   if(g_eqCsvHandle == INVALID_HANDLE) return;
+   datetime nowT = TimeCurrent();
+   if(nowT <= 0) return;
+   datetime bucket = (nowT / 900) * 900;
+   if(bucket == 0 || bucket == g_lastEqBucket) return;
+   g_lastEqBucket = bucket;
+   FileWrite(g_eqCsvHandle, TimeToString(bucket, TIME_DATE | TIME_MINUTES),
+             DoubleToString(AccountInfoDouble(ACCOUNT_BALANCE), 2),
+             DoubleToString(AccountInfoDouble(ACCOUNT_EQUITY), 2));
+}
+
+bool IsSymbolTradeReady()
+{
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+      return(false);
+   datetime nowT = TimeCurrent();
+   if(nowT > 0 && nowT < g_marketClosedRetryAt)
+      return(false);
+   if(SymbolInfoInteger(_Symbol, SYMBOL_TRADE_MODE) != SYMBOL_TRADE_MODE_FULL)
+      return(false);
+   MqlTick tick;
+   if(!SymbolInfoTick(_Symbol, tick))
+      return(false);
+   if(tick.time <= 0 || (nowT - tick.time) > 300)
+      return(false);
+   if(tick.ask <= 0.0 || tick.bid <= 0.0 || tick.ask < tick.bid)
+      return(false);
+   return(true);
+}
+
+void HandleTradeFailure(const string opTag, const uint rc, const string dirStr = "",
+                        const double reqPrice = 0.0, const double lots = 0.0,
+                        const double sl = 0.0, const double tp = 0.0)
+{
+   if(rc == TRADE_RETCODE_NO_CHANGES)
+      return;
+   datetime nowT = TimeCurrent();
+   if(rc == TRADE_RETCODE_MARKET_CLOSED || rc == TRADE_RETCODE_PRICE_OFF)
+   {
+      g_marketClosedRetryAt = nowT + 60;
+      if(nowT - g_lastMarketClosedLog >= 3600)
+      {
+         g_lastMarketClosedLog = nowT;
+         PrintFormat("[%s SKIP] %s paused 60s | rc=%u (%s)",
+                     opTag, _Symbol, rc, g_trade.ResultRetcodeDescription());
+      }
+      return;
+   }
+   PrintFormat("[%s FAIL] %s | rc=%u (%s)",
+               opTag, _Symbol, rc, g_trade.ResultRetcodeDescription());
+   if(StringLen(dirStr) > 0)
+      BotBridge_LogOrderError(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period, dirStr,
+                              rc, g_trade.ResultRetcodeDescription(), GetLastError(),
+                              reqPrice, lots, sl, tp, opTag);
+}
+
 void ReleaseIndicators()
 {
    if(g_hATR     != INVALID_HANDLE) { IndicatorRelease(g_hATR);     g_hATR     = INVALID_HANDLE; }
    if(g_hADX     != INVALID_HANDLE) { IndicatorRelease(g_hADX);     g_hADX     = INVALID_HANDLE; }
    if(g_hMacroMA != INVALID_HANDLE) { IndicatorRelease(g_hMacroMA); g_hMacroMA = INVALID_HANDLE; }
+   if(g_hH4Fast  != INVALID_HANDLE) { IndicatorRelease(g_hH4Fast);  g_hH4Fast  = INVALID_HANDLE; }
+   if(g_hH4Slow  != INVALID_HANDLE) { IndicatorRelease(g_hH4Slow);  g_hH4Slow  = INVALID_HANDLE; }
 }
 
 //+------------------------------------------------------------------+
@@ -250,6 +353,8 @@ void ReleaseIndicators()
 //+------------------------------------------------------------------+
 void OnTick()
 {
+   RecordTesterEquityIfNewBucket();
+
    int minBars = MathMax(InpFailsafePeriod, g_entryPeriod) + InpATRBaselineBars + 10;
    if(Bars(_Symbol, _Period) < minBars)
       return;
@@ -257,6 +362,19 @@ void OnTick()
    datetime currentBarTime = iTime(_Symbol, _Period, 0);
    if(currentBarTime == 0)
       return;
+
+   // 0. Retry deferred exit close if prior attempt hit market-closed / stale quote
+   if(StringLen(g_pendingExitReason) > 0)
+   {
+      int tmpDir = 0;
+      if(GetOpenUnitsInfo(tmpDir) == 0)
+         g_pendingExitReason = "";
+      else if(CloseAllUnits(g_pendingExitReason))
+      {
+         g_pendingExitReason = "";
+         g_lastExitBarTime = currentBarTime;
+      }
+   }
 
    // 1. Check Pyramid Scaling on open trend positions (+0.5N increments)
    if(InpMaxUnits > 1 && !BotBridge_IsPaused(InpMagicNumber))
@@ -301,7 +419,7 @@ void OnTick()
 //+------------------------------------------------------------------+
 void OnNewBar()
 {
-   int copyLen = MathMax(InpATRBaselineBars + 3, 5);
+   int copyLen = MathMax(InpATRBaselineBars + 4, 6);
    double atrBuf[];
    ArraySetAsSeries(atrBuf, true);
    if(CopyBuffer(g_hATR, 0, 0, copyLen, atrBuf) < copyLen || atrBuf[1] <= 0.0)
@@ -325,15 +443,31 @@ void OnNewBar()
 
          if(openDir > 0 && priorLow > 0.0 && close1 < (priorLow - exitBufDist))
          {
-            CloseAllUnits("Closed below Donchian exit channel");
-            g_lastExitBarTime = g_lastBarTime;
-            openUnits = 0;
+            if(CloseAllUnits("Closed below Donchian exit channel"))
+            {
+               g_lastExitBarTime   = g_lastBarTime;
+               g_pendingExitReason = "";
+               openUnits = 0;
+            }
+            else
+            {
+               g_pendingExitReason = "Closed below Donchian exit channel";
+               openUnits = GetOpenUnitsInfo(openDir);
+            }
          }
          else if(openDir < 0 && priorHigh > 0.0 && close1 > (priorHigh + exitBufDist))
          {
-            CloseAllUnits("Closed above Donchian exit channel");
-            g_lastExitBarTime = g_lastBarTime;
-            openUnits = 0;
+            if(CloseAllUnits("Closed above Donchian exit channel"))
+            {
+               g_lastExitBarTime   = g_lastBarTime;
+               g_pendingExitReason = "";
+               openUnits = 0;
+            }
+            else
+            {
+               g_pendingExitReason = "Closed above Donchian exit channel";
+               openUnits = GetOpenUnitsInfo(openDir);
+            }
          }
       }
 
@@ -423,7 +557,7 @@ void EvaluateIntrabarBreakout(const datetime currentBarTime)
    if(!CanOpenInitialUnit())
       return;
 
-   int copyLen = MathMax(InpATRBaselineBars + 3, 5);
+   int copyLen = MathMax(InpATRBaselineBars + 4, 6);
    double atrBuf[];
    ArraySetAsSeries(atrBuf, true);
    if(CopyBuffer(g_hATR, 0, 0, copyLen, atrBuf) < copyLen || atrBuf[1] <= 0.0)
@@ -475,8 +609,15 @@ void CheckPyramidAddOn()
 
    if(InpMaxPortfolioUnits > 0 && CountPortfolioPositions() >= InpMaxPortfolioUnits)
       return;
-   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+   if(!IsSymbolTradeReady())
       return;
+   if(InpAvoidFridayLateEntry)
+   {
+      MqlDateTime dt;
+      TimeToStruct(TimeCurrent(), dt);
+      if(dt.day_of_week == 5 && dt.hour >= InpFridayCutoffHour)
+         return;
+   }
 
    double dailyPnLPct = 0.0;
    if(IsDailyLossLimitHit(dailyPnLPct))
@@ -528,6 +669,9 @@ void CheckPyramidAddOn()
 //+------------------------------------------------------------------+
 void SynchronizeUnitStops(const int dir, const double targetSL)
 {
+   if(!IsSymbolTradeReady())
+      return;
+
    int    digits  = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    double ask     = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double bid     = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -553,6 +697,12 @@ void SynchronizeUnitStops(const int dir, const double targetSL)
                BotBridge_LogTradeManage("PYRAMID_STOPS_SYNCED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
                                         ticket, "BUY", StringFormat("Synced SL %.*f -> %.*f", digits, curSL, digits, normSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f}", ticket, digits, curSL, digits, normSL));
+            else
+            {
+               HandleTradeFailure("PYR_SYNC_SL", g_trade.ResultRetcode());
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
+            }
          }
       }
       else
@@ -564,6 +714,12 @@ void SynchronizeUnitStops(const int dir, const double targetSL)
                BotBridge_LogTradeManage("PYRAMID_STOPS_SYNCED", InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
                                         ticket, "SELL", StringFormat("Synced SL %.*f -> %.*f", digits, curSL, digits, normSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f}", ticket, digits, curSL, digits, normSL));
+            else
+            {
+               HandleTradeFailure("PYR_SYNC_SL", g_trade.ResultRetcode());
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
+            }
          }
       }
    }
@@ -574,6 +730,9 @@ void SynchronizeUnitStops(const int dir, const double targetSL)
 //+------------------------------------------------------------------+
 void TrailStopsToExitChannel(const int dir)
 {
+   if(!IsSymbolTradeReady())
+      return;
+
    int    digits  = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    double ask     = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double bid     = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -607,6 +766,12 @@ void TrailStopsToExitChannel(const int dir)
                                         ticket, "BUY", StringFormat("Donchian exit SL %.*f -> %.*f", digits, curSL, digits, normSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"exit_period\":%d}",
                                                      ticket, digits, curSL, digits, normSL, g_exitPeriod));
+            else
+            {
+               HandleTradeFailure("TURTLE_TRAIL", g_trade.ResultRetcode());
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
+            }
          }
       }
       else
@@ -619,6 +784,12 @@ void TrailStopsToExitChannel(const int dir)
                                         ticket, "SELL", StringFormat("Donchian exit SL %.*f -> %.*f", digits, curSL, digits, normSL),
                                         StringFormat("{\"ticket\":%I64u,\"old_sl\":%.*f,\"new_sl\":%.*f,\"exit_period\":%d}",
                                                      ticket, digits, curSL, digits, normSL, g_exitPeriod));
+            else
+            {
+               HandleTradeFailure("TURTLE_TRAIL", g_trade.ResultRetcode());
+               if(TimeCurrent() < g_marketClosedRetryAt)
+                  return;
+            }
          }
       }
    }
@@ -721,6 +892,22 @@ bool CheckRegimeAndVolatilityFilters(const int signal, const double refPrice, co
       if(signal < 0 && refPrice >= maBuf[1]) return(false);
    }
 
+   if(InpMacroUseH4EMA)
+   {
+      if(Bars(_Symbol, PERIOD_H4) < 55)
+         return(false);
+      double h4Fast[], h4Slow[];
+      ArraySetAsSeries(h4Fast, true);
+      ArraySetAsSeries(h4Slow, true);
+      if(CopyBuffer(g_hH4Fast, 0, 0, 3, h4Fast) < 2 || CopyBuffer(g_hH4Slow, 0, 0, 3, h4Slow) < 2)
+         return(false);
+      double h4Close1 = iClose(_Symbol, PERIOD_H4, 1);
+      if(h4Close1 <= 0.0 || h4Fast[1] <= 0.0 || h4Slow[1] <= 0.0)
+         return(false);
+      if(signal > 0 && (h4Fast[1] <= h4Slow[1] || h4Close1 <= h4Slow[1])) return(false);
+      if(signal < 0 && (h4Fast[1] >= h4Slow[1] || h4Close1 >= h4Slow[1])) return(false);
+   }
+
    if(InpUseADXFilter)
    {
       double adxBuf[];
@@ -743,6 +930,16 @@ bool CheckRegimeAndVolatilityFilters(const int signal, const double refPrice, co
          return(false);
    }
 
+   if(InpUseATRCompression && InpATRBaselineBars > 1 && ArraySize(atrBuf) > InpATRBaselineBars + 1)
+   {
+      double sumPriorATR = 0.0;
+      for(int i = 2; i <= InpATRBaselineBars + 1; i++)
+         sumPriorATR += atrBuf[i];
+      double avgPriorATR = sumPriorATR / InpATRBaselineBars;
+      if(avgPriorATR > 0.0 && (atrBuf[2] / avgPriorATR) > InpMaxATRCompressionRatio)
+         return(false);
+   }
+
    return(true);
 }
 
@@ -751,7 +948,7 @@ bool CheckRegimeAndVolatilityFilters(const int signal, const double refPrice, co
 //+------------------------------------------------------------------+
 bool CanOpenInitialUnit()
 {
-   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED))
+   if(!IsSymbolTradeReady())
       return(false);
 
    if(InpMaxPortfolioUnits > 0 && CountPortfolioPositions() >= InpMaxPortfolioUnits)
@@ -803,6 +1000,7 @@ bool SubmitUnitOrderWithOutSL(const int signal, const double nVal, const string 
 {
    outSLPrice = 0.0;
    if(nVal <= 0.0) return(false);
+   if(!IsSymbolTradeReady()) return(false);
 
    double minStop = GetBrokerMinStopDistance();
    double slDist  = MathMax(nVal * InpStopATRMult, minStop);
@@ -879,13 +1077,8 @@ bool SubmitUnitOrderWithOutSL(const int signal, const double nVal, const string 
       return(true);
    }
 
-   PrintFormat("[TURTLE FAIL] %s %.2f %s | Retcode=%u (%s)",
-               (signal > 0 ? "BUY" : "SELL"), lots, _Symbol,
-               g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription());
-   BotBridge_LogOrderError(InpMagicNumber, "DonchianTurtle_EA", _Symbol, _Period,
-                           (signal > 0 ? "BUY" : "SELL"),
-                           g_trade.ResultRetcode(), g_trade.ResultRetcodeDescription(), GetLastError(),
-                           entryPrice, lots, outSLPrice, tpPrice, unitTag);
+   HandleTradeFailure("TURTLE_OPEN", g_trade.ResultRetcode(), (signal > 0 ? "BUY" : "SELL"),
+                      entryPrice, lots, outSLPrice, tpPrice);
    return(false);
 }
 
@@ -972,8 +1165,12 @@ int GetOpenUnitsInfo(int &outDir)
    return(count);
 }
 
-void CloseAllUnits(const string reason)
+bool CloseAllUnits(const string reason)
 {
+   if(!IsSymbolTradeReady())
+      return(false);
+
+   bool allClosed = true;
    for(int i = PositionsTotal() - 1; i >= 0; i--)
    {
       ulong ticket = PositionGetTicket(i);
@@ -991,7 +1188,16 @@ void CloseAllUnits(const string reason)
                                   StringFormat("{\"ticket\":%I64u,\"volume\":%.2f,\"floating_pnl\":%.2f,\"reason\":\"%s\"}",
                                                ticket, vol, prof, BotBridge_JsonEscape(reason)));
       }
+      else
+      {
+         allClosed = false;
+         HandleTradeFailure("TURTLE_CLOSE", g_trade.ResultRetcode());
+         if(TimeCurrent() < g_marketClosedRetryAt)
+            break;
+      }
    }
+   int remDir = 0;
+   return(allClosed && GetOpenUnitsInfo(remDir) == 0);
 }
 
 int CountPortfolioPositions()

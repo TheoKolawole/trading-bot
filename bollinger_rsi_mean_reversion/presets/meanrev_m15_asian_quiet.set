@@ -58,3 +58,4 @@ InpAllowLiveTrading=false
 InpMagicNumber=730300
 InpTradeComment=MeanRev_Asian_M15
 InpShowChartHUD=true
+InpTesterEquityFile=mr_m15_asian_eq.csv
