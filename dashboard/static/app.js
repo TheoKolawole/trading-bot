@@ -436,8 +436,9 @@
     const total = positions.reduce((s, p) => s + Number(p.profit || 0), 0);
     const lots = positions.reduce((s, p) => s + Number(p.volume || 0), 0);
     const totRisk = positions.reduce((s, p) => s + Number(p.current_risk_usd || 0), 0);
+    const totTarget = positions.reduce((s, p) => s + Number(p.expected_profit_usd || 0), 0);
     $("posTotals").innerHTML = positions.length
-      ? `${positions.length} pos · ${lots.toFixed(2)} lots · Risk ${fmtMoney(-totRisk)} · <b class="${pnlClass(total)}">${fmtMoney(total, true)}</b>` : "";
+      ? `${positions.length} pos · ${lots.toFixed(2)} lots · Risk ${fmtMoney(-totRisk)} · Target <b class="pos">${fmtMoney(totTarget, true)}</b> · <b class="${pnlClass(total)}">${fmtMoney(total, true)}</b>` : "";
 
     CC.syncRows($("openPosBody"), sorted, (p) => p.ticket, (p) => {
       const cur = Number(p.current_price);
