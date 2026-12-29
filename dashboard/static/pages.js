@@ -172,6 +172,40 @@
       <td class="num mono ${pnlClass(r.avg_r)}">${fmtR(r.avg_r)}</td><td class="num mono ${pnlClass(r.net_pnl)}"><b>${fmtMoney(r.net_pnl, true)}</b></td></tr>`), 5, "Populates as EAs open trades with v2 feature telemetry");
   }
 
+  function renderWinLossCompare(a) {
+    const el = $("winLossCompare");
+    if (!el) return;
+    const wl = a.win_loss_comparison || {};
+    const k = a.kpis || {};
+    if (!k.total_trades) {
+      el.innerHTML = `<div class="muted sm" style="padding:14px">Closed trade profile comparison appears once trades settle.</div>`;
+      return;
+    }
+    const col = (title, cls, rows) => `<div class="wl-col"><h5 class="${cls}">${title}</h5>${rows.map(([l, v]) => `<div class="wl-row"><span>${l}</span><b>${v}</b></div>`).join("")}</div>`;
+    el.innerHTML =
+      col(`<span>Winners</span><span>${k.wins} (${fmtPct(k.win_rate)})</span>`, "pos", [
+        ["Average Win", fmtMoney(wl.avg_win_usd, true)],
+        ["Average R", wl.avg_win_r != null ? fmtR(wl.avg_win_r) : "--"],
+        ["Avg Hold Time", wl.avg_win_hold_min ? CC.fmtDur(wl.avg_win_hold_min * 60) : "--"],
+        ["Avg Peak MFE / MAE", `${wl.avg_win_mfe_r != null ? "+" + wl.avg_win_mfe_r + "R" : "--"} / ${wl.avg_win_mae_r != null ? "-" + wl.avg_win_mae_r + "R" : "--"}`],
+        ["Max Win Streak", `${wl.max_consec_wins ?? 0} in a row`],
+      ]) +
+      col(`<span>Losers</span><span>${k.losses} (${fmtPct(100 - k.win_rate)})</span>`, "neg", [
+        ["Average Loss", fmtMoney(-wl.avg_loss_usd)],
+        ["Average R", wl.avg_loss_r != null ? `-${wl.avg_loss_r.toFixed(2)}R` : "--"],
+        ["Avg Hold Time", wl.avg_loss_hold_min ? CC.fmtDur(wl.avg_loss_hold_min * 60) : "--"],
+        ["Avg MFE / MAE", `${wl.avg_loss_mfe_r != null ? "+" + wl.avg_loss_mfe_r + "R" : "--"} / ${wl.avg_loss_mae_r != null ? "-" + wl.avg_loss_mae_r + "R" : "--"}`],
+        ["Max Loss Streak", `${wl.max_consec_losses ?? 0} in a row`],
+      ]) +
+      col(`<span>Edge Balance</span><span>PF ${fmtNum(k.profit_factor)}</span>`, "", [
+        ["Payoff Ratio", `${fmtNum(k.payoff_ratio)} : 1`],
+        ["Expectancy", `${fmtMoney(k.expectancy_usd, true)} (${fmtR(k.expectancy_r)})`],
+        ["Recovery Factor", fmtNum(k.recovery_factor)],
+        ["Best / Worst Trade", `${k.best_trade ? fmtMoney(k.best_trade.net_profit, true, 0) : "--"} / ${k.worst_trade ? fmtMoney(k.worst_trade.net_profit, true, 0) : "--"}`],
+        ["Trades / Sharpe", `${k.total_trades} · ${fmtNum(k.sharpe)}`],
+      ]);
+  }
+
   AN.load = async () => {
     try {
       const days = $("anDaysFilter").value;
@@ -185,6 +219,7 @@
       AN.data = data.analytics;
       renderInsights(data.analytics.insights);
       renderAnKpis(data.analytics);
+      renderWinLossCompare(data.analytics);
       renderAnTables(data.analytics);
       renderFunnel(data.analytics);
       drawAnalyticsCharts(data.analytics);
@@ -267,32 +302,38 @@
     const kv = (rows) => `<div class="detail-kv">${rows.map(([k, v, c]) => `<div><span>${k}</span><b class="${c || ""}">${esc(v)}</b></div>`).join("")}</div>`;
     const exec = [
       ["Position ID", `#${t.position_id}`], ["Volume", `${Number(t.volume).toFixed(2)} lots`],
+      ["Strategy", t.strategy_label || t.strategy], ["Timeframe", t.timeframe || "--"],
       ["Opened", CC.fmtDateTime(t.entry_time, true)], ["Closed", CC.fmtDateTime(t.exit_time, true)],
       ["Entry", px(t.entry_price)], ["Exit", px(t.exit_price)],
       ["Initial SL", px(t.initial_sl || t.sl)], ["Take Profit", px(t.tp)],
     ];
     const pnl = [
+      ["Amount Risked", t.risk_usd != null ? fmtMoney(-t.risk_usd) : "--", "neg"],
+      ["Expected TP", t.expected_profit_usd != null ? fmtMoney(t.expected_profit_usd, true) : "--", "pos"],
       ["Gross P&L", fmtMoney(t.gross_profit, true), pnlClass(t.gross_profit)],
       ["Net P&L", fmtMoney(t.net_profit, true), pnlClass(t.net_profit)],
       ["Commission", fmtMoney(t.commission, true)], ["Swap / Fee", `${fmtMoney(t.swap, true)} / ${fmtMoney(t.fee, true)}`],
       ["Slippage", t.slippage_pips != null ? `${Number(t.slippage_pips).toFixed(2)}p` : "--"],
       ["Spread @ entry", t.spread_pips != null ? `${Number(t.spread_pips).toFixed(2)}p` : "--"],
-      ["Exit deals", String(t.out_deals ?? 1)], ["Exit reason", t.exit_reason || "--"],
     ];
     const meta = [
       ["MFE", t.mfe_r != null ? `+${Number(t.mfe_r).toFixed(2)}R (${fmtMoney(t.mfe_usd, true)})` : "--", "pos"],
       ["MAE", t.mae_r != null ? `-${Number(t.mae_r).toFixed(2)}R (${fmtMoney(t.mae_usd)})` : "--", "neg"],
       ["Capture", t.realized_r > 0 && t.capture_efficiency != null && t.capture_efficiency > 0 ? `${(t.capture_efficiency * 100).toFixed(0)}%` : "--"],
       ["Giveback", t.giveback_r != null ? `${Number(t.giveback_r).toFixed(2)}R` : "--"],
-      ["Magic", String(t.magic)], ["Comment", t.comment || "--"],
+      ["Exit Deals / Reason", `${t.out_deals ?? 1} · ${t.exit_reason || "--"}`], ["Magic", `#${t.magic}`],
+      ["Comment", t.comment || "--"],
     ];
     return `${jrExcursionBar(t)}
       <div class="detail-sections">
         <div class="detail-box"><h5>Execution</h5>${kv(exec)}</div>
-        <div class="detail-box"><h5>P&amp;L &amp; Costs</h5>${kv(pnl)}</div>
+        <div class="detail-box"><h5>Risk, P&amp;L &amp; Costs</h5>${kv(pnl)}</div>
         <div class="detail-box"><h5>Excursion &amp; Meta</h5>${kv(meta)}</div>
       </div>
-      ${ctxChips(t) ? `<div class="data-chips" style="margin-top:10px">${ctxChips(t)}</div>` : ""}`;
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;flex-wrap:wrap">
+        <div class="data-chips" style="margin-top:0">${ctxChips(t)}</div>
+        <button type="button" class="btn btn-soft-info btn-sm" data-jr-inspect="${t.position_id}">Open full inspector →</button>
+      </div>`;
   }
 
   function updateJrClearBtn() {
@@ -331,7 +372,7 @@
         const mm = t.mfe_r != null ? `+${Number(t.mfe_r).toFixed(1)} / -${Number(t.mae_r ?? 0).toFixed(1)}` : "--";
         return `<tr class="jr-row" data-id="${t.position_id}" style="cursor:pointer">
           <td class="mono">${esc(CC.fmtDateTime(t.exit_time))}</td>
-          <td><div class="strat"><span>${esc(t.strategy)}</span><small>#${t.magic}</small></div></td>
+          <td><div class="strat"><div class="strat-top"><span>${esc(t.strategy_label || t.strategy)}</span>${t.timeframe ? `<span class="tf-pill">${esc(t.timeframe)}</span>` : ""}</div><small>#${t.magic}${t.comment ? ` · ${esc(t.comment.slice(0, 18))}` : ""}</small></div></td>
           <td class="sym">${esc(t.symbol)}</td>
           <td>${CC.sideTag(t.side)}</td>
           <td class="num mono">${Number(t.volume).toFixed(2)}</td>
@@ -424,6 +465,13 @@
   $("jrSearch").addEventListener("input", CC.debounce(() => { JR.page = 1; jrRender(); }, 200));
   CC.bindSort($("jrTable"), JR.sort, () => { JR.page = 1; jrRender(); });
   $("jrBody").addEventListener("click", (e) => {
+    const insBtn = e.target.closest("button[data-jr-inspect]");
+    if (insBtn && window.Inspector) {
+      e.stopPropagation();
+      const list = JR.filtered.map((t) => Number(t.position_id));
+      Inspector.openTrade(Number(insBtn.dataset.jrInspect), list);
+      return;
+    }
     const tr = e.target.closest("tr.jr-row");
     if (!tr) return;
     const id = Number(tr.dataset.id);
@@ -545,11 +593,14 @@
       $("logCount").textContent = String(logs.length);
       $("activityLogBody").innerHTML = logs.length ? logs.map((l) => {
         const lvl = l.severity || l.level || "INFO";
+        const tf = l.tf ? String(l.tf).replace("PERIOD_", "") : "";
+        const tkPill = l.ticket ? `<button type="button" class="copy-chip mono" data-log-tk="${l.ticket}" title="Inspect ticket #${l.ticket}">#${l.ticket}</button>` : "";
         return `<tr>
           <td class="time">${esc((l.ts_utc || "").slice(5, 19).replace("T", " "))}</td>
           <td>${CC.badge(lvl, lvlKind(lvl))}</td>
           <td>${CC.badge(l.event, evKind(l.event))}</td>
-          <td>${esc(l.ea)}</td><td class="sym">${esc(l.symbol)}</td><td>${esc(l.direction)}</td>
+          <td><div class="strat"><div class="strat-top"><span>${esc(l.ea)}</span>${tf ? `<span class="tf-pill">${esc(tf)}</span>` : ""}</div>${tkPill ? `<div style="margin-top:3px">${tkPill}</div>` : ""}</div></td>
+          <td class="sym">${esc(l.symbol)}</td><td>${esc(l.direction)}</td>
           <td class="wrap-cell"><div>${esc(l.reason)}</div>${renderDataChips(l.data)}</td></tr>`;
       }).join("") : CC.empty(7, "No structured events match the selected filters", "i-logs");
 
@@ -581,6 +632,15 @@
   $("mt5LogFile").addEventListener("change", LG.loadMt5);
   $("refreshMt5LogsBtn").addEventListener("click", LG.loadMt5);
   $("mt5LogSearch").addEventListener("input", CC.debounce(LG.loadMt5, 400));
+  $("activityLogBody").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-log-tk]");
+    if (b && window.Inspector) Inspector.openPosition(Number(b.dataset.logTk), []);
+  });
+  LG.openForTicket = (ticket, magic) => {
+    $("logSearchInput").value = String(ticket || "");
+    if ($("logMagicFilter") && magic) $("logMagicFilter").value = String(magic);
+    if (CC.hooks.go) CC.hooks.go("logs");
+  };
   LG.reset = () => { $("mt5LogFile").innerHTML = ""; };
   CC.pages.logs = LG;
 })();

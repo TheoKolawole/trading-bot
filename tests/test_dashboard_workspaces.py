@@ -138,6 +138,7 @@ class TestDashboardWorkspaces(unittest.TestCase):
                 "/static/boot.js",
                 "/static/charts.js",
                 "/static/core.js",
+                "/static/inspector.js",
                 "/static/pages.js",
                 "/static/app.js",
             ):
@@ -161,6 +162,7 @@ class TestDashboardWorkspaces(unittest.TestCase):
                             "entry_price": 1.0800,
                             "exit_price": 1.0840,
                             "initial_sl": 1.0780,
+                            "tp": 1.0840,
                             "entry_time": "2026-12-20T10:00:00Z",
                             "exit_time": "2026-12-20T12:00:00Z",
                             "entry_epoch": now_ep - 3600 * 48,
@@ -215,6 +217,54 @@ class TestDashboardWorkspaces(unittest.TestCase):
             self.assertEqual(len(an["daily_pnl"]), 2)
             self.assertGreaterEqual(len(an["monthly"]), 1)
             self.assertEqual(len(an["r_distribution"]), 15)
+            self.assertIn("win_loss_comparison", an)
+            self.assertEqual(an["win_loss_comparison"]["avg_win_usd"], 198.0)
+            self.assertEqual(an["win_loss_comparison"]["avg_loss_usd"], 101.0)
+
+            ws_sum = client.get("/api/workspaces/summary").json()
+            self.assertEqual(len(ws_sum["workspaces"]), 2)
+
+            td_detail = client.get("/api/trades/1001?workspace=ict").json()
+            self.assertEqual(td_detail["kind"], "closed")
+            self.assertEqual(td_detail["risk"]["risk_usd"], 99.0)
+            self.assertEqual(td_detail["risk"]["expected_profit_usd"], 198.0)
+
+            # Live position enrichment & detail endpoint
+            with open(self.ict_bridge / "state.json", "r+", encoding="utf-8") as fh:
+                st = json.load(fh)
+                st["positions"] = [
+                    {
+                        "ticket": 99001,
+                        "magic": 610200,
+                        "strategy": "ICT_Forex_SilverBullet_EA",
+                        "symbol": "EURUSDm",
+                        "side": "BUY",
+                        "volume": 0.10,
+                        "open_price": 1.0800,
+                        "current_price": 1.0820,
+                        "sl": 1.0780,
+                        "tp": 1.0840,
+                        "profit": 20.0,
+                        "swap": 0.0,
+                        "open_time": "2026-12-29T10:00:00Z",
+                        "open_epoch": now_ep - 600,
+                        "comment": "SB_EU_M5",
+                        "current_r": 1.0,
+                        "mfe_r": 1.2,
+                        "mae_r": 0.2,
+                    }
+                ]
+                fh.seek(0)
+                json.dump(st, fh)
+                fh.truncate()
+
+            pos_detail = client.get("/api/positions/99001?workspace=ict").json()
+            self.assertEqual(pos_detail["kind"], "open")
+            self.assertEqual(pos_detail["timeframe"], "M5")
+            self.assertEqual(pos_detail["comment"], "SB_EU_M5")
+            self.assertEqual(pos_detail["risk"]["risk_usd"], 20.0)
+            self.assertEqual(pos_detail["risk"]["expected_profit_usd"], 40.0)
+            self.assertEqual(pos_detail["risk"]["planned_rr"], 2.0)
 
         for conn in list(db._CONNS.values()):
             conn.close()

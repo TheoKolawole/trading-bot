@@ -7,8 +7,8 @@
   <meta name="color-scheme" content="dark light" />
   <title>Command Center · MT5 Trading Desk</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M9 22V13M16 24V8M23 20v-7' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <script src="static/boot.js?v=5"></script>
-  <link rel="stylesheet" href="static/styles.css?v=5" />
+  <script src="static/boot.js?v=6"></script>
+  <link rel="stylesheet" href="static/styles.css?v=6" />
 </head>
 <body>
   <!-- SVG ICON SPRITE -->
@@ -98,6 +98,7 @@
       <div class="sb-ws-wrap hidden" id="sbWsWrap">
         <div class="sb-section" style="padding-top:2px">Portfolio</div>
         <div id="workspacePills" class="seg seg-ws" role="tablist" aria-label="Portfolio workspace"></div>
+        <div id="wsPulseStrip" class="ws-pulse-strip"></div>
       </div>
 
       <nav class="sb-nav">
@@ -218,15 +219,15 @@
               <div class="stat-sub tnum" id="kpiTodaySub">-- trades today</div>
             </div>
             <div class="card stat-tile">
-              <div class="kpi-label">Margin Level</div>
-              <div class="stat-val tnum" id="kpiMarginLevel">--</div>
-              <div class="meter" aria-hidden="true"><i id="kpiMarginBar"></i></div>
-              <div class="stat-sub tnum" id="kpiFreeMargin">Free --</div>
+              <div class="kpi-label">Active Risk / Target</div>
+              <div class="stat-val tnum" id="kpiActiveRisk">--</div>
+              <div class="stat-sub tnum" id="kpiActiveTarget">Target --</div>
             </div>
             <div class="card stat-tile">
-              <div class="kpi-label">Open Exposure</div>
-              <div class="stat-val tnum" id="kpiOpenCount">0 pos</div>
-              <div class="stat-sub tnum" id="kpiExposure">Net -- lots</div>
+              <div class="kpi-label">Margin &amp; Exposure</div>
+              <div class="stat-val tnum" id="kpiMarginLevel">--</div>
+              <div class="meter" aria-hidden="true"><i id="kpiMarginBar"></i></div>
+              <div class="stat-sub tnum" id="kpiExposure">-- pos · Net -- lots</div>
             </div>
           </div>
 
@@ -283,22 +284,24 @@
 
           <div class="card">
             <div class="card-head">
-              <div><h3>Open positions <span class="count-pill" id="openPosCount">0</span></h3><span class="muted sm">Live R, MFE/MAE excursion &amp; quick execution actions</span></div>
-              <div class="head-tools">
+              <div><h3>Open positions <span class="count-pill" id="openPosCount">0</span></h3><span class="muted sm">Click any row for full telemetry (timeframe, risk, expected TP, timeline)</span></div>
+              <div class="head-tools wrap">
+                <div class="search-box sm"><svg class="ic"><use href="#i-search"/></svg><input id="posSearch" type="search" placeholder="Filter positions…" autocomplete="off" /></div>
                 <span class="muted tnum sm" id="posTotals"></span>
               </div>
             </div>
             <div class="table-wrap">
-              <table class="table table-pos" id="posTable">
+              <table class="table table-pos clickable" id="posTable">
                 <thead>
                   <tr>
                     <th data-sort="ticket">Ticket</th>
-                    <th data-sort="strategy">Strategy</th>
+                    <th data-sort="strategy_label">Strategy / TF</th>
                     <th data-sort="symbol">Symbol</th>
                     <th data-sort="side">Side</th>
                     <th class="num" data-sort="volume">Lots</th>
                     <th class="num">Price / Entry</th>
                     <th class="num">SL / TP</th>
+                    <th class="num" data-sort="risk_usd">Risk / Target</th>
                     <th data-sort="current_r" class="num">R · MFE/MAE</th>
                     <th class="num" data-sort="age">Age</th>
                     <th class="num" data-sort="profit">P&amp;L</th>
@@ -518,10 +521,10 @@
               </div>
 
               <div class="card">
-                <div class="card-head"><h3>Open positions <span class="count-pill" id="tdPosCount">0</span></h3></div>
+                <div class="card-head"><div><h3>Open positions <span class="count-pill" id="tdPosCount">0</span></h3><span class="muted sm">Click row to inspect</span></div></div>
                 <div class="table-wrap">
-                  <table class="table">
-                    <thead><tr><th>Symbol</th><th>Side</th><th class="num">Lots</th><th class="num">R</th><th class="num">P&amp;L</th><th class="actions-col"></th></tr></thead>
+                  <table class="table clickable">
+                    <thead><tr><th>Symbol</th><th>Side</th><th class="num">Lots</th><th class="num">Risk / TP</th><th class="num">R</th><th class="num">P&amp;L</th><th class="actions-col"></th></tr></thead>
                     <tbody id="tdPosBody"></tbody>
                   </table>
                 </div>
@@ -557,6 +560,11 @@
           <div id="insightsList" class="insights-grid"></div>
 
           <div class="kpi-row" id="anKpiRow"></div>
+
+          <div class="card" id="winLossCard">
+            <div class="card-head"><div><h3>Winners vs. Losers Profile</h3><span class="muted sm">Side-by-side expectancy, excursion, holding time &amp; streak comparison</span></div></div>
+            <div id="winLossCompare" class="wl-compare"></div>
+          </div>
 
           <div class="grid-main">
             <div class="card">
@@ -626,7 +634,7 @@
         <!-- ============ TAB: JOURNAL ============ -->
         <section id="tab-journal" class="tab-panel">
           <div class="page-head">
-            <div><h2>Trade journal</h2><p class="muted">Every closed position with excursion, slippage and exit attribution. Click a row to inspect.</p></div>
+            <div><h2>Trade journal</h2><p class="muted">Every closed position with timeframe, strategy, risked amount, excursion &amp; telemetry. Click a row to expand or open the full inspector.</p></div>
             <div class="head-tools wrap">
               <div class="seg seg-sm" id="jrDaysSeg" role="tablist" aria-label="Journal date range">
                 <button class="seg-btn" data-days="7" type="button">7D</button>
@@ -845,9 +853,28 @@
     </div>
   </div>
 
-  <script src="static/charts.js?v=5"></script>
-  <script src="static/core.js?v=5"></script>
-  <script src="static/pages.js?v=5"></script>
-  <script src="static/app.js?v=5"></script>
+  <!-- POSITION & TRADE INSPECTOR DRAWER -->
+  <div id="inspectorBackdrop" class="drawer-backdrop" aria-hidden="true"></div>
+  <aside id="inspectorDrawer" class="drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="insHeadTitle">
+    <div class="drawer-head">
+      <div class="drawer-head-main">
+        <div class="drawer-title-row" id="insHeadTitle">Position</div>
+        <div class="drawer-sub-row" id="insHeadSub"></div>
+      </div>
+      <div class="drawer-head-actions">
+        <span class="mono muted sm" id="insNavCounter"></span>
+        <button id="insPrevBtn" class="icon-btn" type="button" title="Previous (K / ←)" aria-label="Previous"><svg class="ic"><use href="#i-chev-left"/></svg></button>
+        <button id="insNextBtn" class="icon-btn" type="button" title="Next (J / →)" aria-label="Next"><svg class="ic" style="transform:rotate(180deg)"><use href="#i-chev-left"/></svg></button>
+        <button id="insCloseBtn" class="icon-btn" type="button" title="Close (Esc)" aria-label="Close inspector"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+    </div>
+    <div id="insBody" class="drawer-body"></div>
+  </aside>
+
+  <script src="static/charts.js?v=6"></script>
+  <script src="static/core.js?v=6"></script>
+  <script src="static/inspector.js?v=6"></script>
+  <script src="static/pages.js?v=6"></script>
+  <script src="static/app.js?v=6"></script>
 </body>
 </html>

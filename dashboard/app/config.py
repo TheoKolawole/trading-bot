@@ -57,11 +57,28 @@ def load_workspaces() -> list[WorkspaceConfig]:
         if out:
             return out
 
+    _cookie_hint = os.getenv("DASHBOARD_COOKIE_NAME", "tbot_session").lower()
+    _default_primary_id = "lab2" if "lab2" in _cookie_hint else ("apex" if "lab" in _cookie_hint else "ict")
+    _default_primary_label = (
+        "Lab2 High-RR"
+        if _default_primary_id == "lab2"
+        else ("Apex High-RR" if _default_primary_id == "apex" else "ICT Suite")
+    )
+    _default_primary_desc = (
+        "14-Pair Asymmetric >=2.1R Forex Portfolio (<=6% DD)"
+        if _default_primary_id == "lab2"
+        else (
+            "Multi-Regime Asymmetric 2.2R-2.4R Portfolio"
+            if _default_primary_id == "apex"
+            else "ICT Forex & Futures Killzones / Silver Bullet"
+        )
+    )
+
     workspaces = [
         WorkspaceConfig(
-            id=os.getenv("DASHBOARD_PRIMARY_ID", "ict"),
-            label=os.getenv("DASHBOARD_PRIMARY_LABEL", "ICT Suite"),
-            description=os.getenv("DASHBOARD_PRIMARY_DESC", "ICT Forex & Futures Killzones / Silver Bullet"),
+            id=os.getenv("DASHBOARD_PRIMARY_ID", _default_primary_id),
+            label=os.getenv("DASHBOARD_PRIMARY_LABEL", _default_primary_label),
+            description=os.getenv("DASHBOARD_PRIMARY_DESC", _default_primary_desc),
             bridge_dir=BRIDGE_DIR,
             mt5_logs_dir=MT5_LOGS_DIR,
             mql5_logs_dir=MT5_EXPERTS_LOGS_DIR,

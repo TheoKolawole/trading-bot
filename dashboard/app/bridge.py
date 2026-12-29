@@ -72,13 +72,28 @@ class MT5BridgeClient:
         ts_ep = int(self.latest_state.get("ts_epoch") or 0)
         age = (now - ts_ep) if ts_ep > 0 else 999999
         online = age <= 15
+        hbs = self.read_heartbeats_now()
+        raw_positions = self.latest_state.get("positions") or []
+        quotes = self.latest_state.get("quotes") or []
+        account = self.latest_state.get("account") or {}
+        try:
+            with db.use_db(self.ws_cfg.db_path, self.ws_cfg.id):
+                enriched_positions, portfolio_risk = db.enrich_live_positions(
+                    raw_positions, hbs, quotes, account
+                )
+        except Exception as exc:
+            logger.debug("[%s] Position enrichment skipped: %s", self.ws_cfg.id, exc)
+            enriched_positions = raw_positions
+            portfolio_risk = {}
         return {
             **self.latest_state,
+            "positions": enriched_positions,
+            "portfolio_risk": portfolio_risk,
             "workspace": self.ws_cfg.id,
             "workspace_label": self.ws_cfg.label,
             "bridge_online": online,
             "bridge_age_sec": age if ts_ep > 0 else None,
-            "heartbeats": self.read_heartbeats_now(),
+            "heartbeats": hbs,
         }
 
     def read_heartbeats_now(self) -> list[dict[str, Any]]:

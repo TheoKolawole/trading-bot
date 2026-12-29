@@ -677,6 +677,603 @@ def get_trades(
     return [dict(r) for r in rows]
 
 
+def _clean_tf(raw_tf: Any) -> str:
+    s = str(raw_tf or "").strip()
+    if s.startswith("PERIOD_"):
+        s = s[7:]
+    if s.upper() in ("", "CURRENT", "0", "NONE", "NULL"):
+        return ""
+    return s
+
+
+def _safe_json_dict(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(str(raw))
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _guess_pip_size(symbol: str, quote: Optional[dict] = None) -> float:
+    if quote and quote.get("pip_size"):
+        try:
+            v = float(quote["pip_size"])
+            if v > 0:
+                return v
+        except Exception:
+            pass
+    s = (symbol or "").upper()
+    if "JPY" in s:
+        return 0.01
+    if "XAU" in s or "GOLD" in s:
+        return 0.1
+    if any(k in s for k in ("US500", "USTEC", "NAS", "US30", "JP225", "DE40", "SPX")):
+        return 1.0
+    return 0.0001
+
+
+def _compute_position_risk_metrics(
+    pos: dict[str, Any],
+    ctx: dict[str, Any],
+    quote: Optional[dict] = None,
+    equity: float = 0.0,
+) -> dict[str, Any]:
+    side = str(pos.get("side") or "BUY").upper()
+    sgn = 1.0 if side == "BUY" else -1.0
+    open_px = float(pos.get("open_price") or pos.get("entry_price") or 0.0)
+    cur_px = float(pos.get("current_price") or pos.get("exit_price") or open_px)
+    sl = float(pos.get("sl") or 0.0)
+    tp = float(pos.get("tp") or 0.0)
+    profit = float(pos.get("profit") if pos.get("profit") is not None else pos.get("net_profit") or 0.0)
+    cur_r = float(pos.get("current_r") if pos.get("current_r") is not None else pos.get("realized_r") or 0.0)
+    mfe_r = pos.get("mfe_r")
+    mae_r = pos.get("mae_r")
+    pip = _guess_pip_size(str(pos.get("symbol") or ""), quote)
+
+    init_sl = float(pos.get("initial_sl") or ctx.get("sl") or sl or 0.0)
+    init_sl_dist = abs(open_px - init_sl) if (open_px > 0 and init_sl > 0) else 0.0
+
+    risk_usd: Optional[float] = None
+    if ctx.get("risk_money_est") is not None:
+        try:
+            rv = abs(float(ctx["risk_money_est"]))
+            if rv > 0:
+                risk_usd = rv
+        except Exception:
+            pass
+    if risk_usd is None and abs(cur_r) >= 0.05 and abs(profit) > 0.01:
+        est = profit / cur_r
+        if est > 0:
+            risk_usd = est
+
+    usd_per_price: Optional[float] = None
+    if risk_usd and init_sl_dist > 1e-9:
+        usd_per_price = risk_usd / init_sl_dist
+    elif abs(cur_px - open_px) > 1e-9 and abs(profit) > 0.01:
+        usd_per_price = abs(profit) / abs(cur_px - open_px)
+        if risk_usd is None and init_sl_dist > 1e-9:
+            risk_usd = usd_per_price * init_sl_dist
+
+    planned_rr: Optional[float] = None
+    if ctx.get("planned_rr") is not None:
+        try:
+            pr = float(ctx["planned_rr"])
+            if pr > 0:
+                planned_rr = pr
+        except Exception:
+            pass
+    if planned_rr is None and open_px > 0 and tp > 0 and init_sl_dist > 1e-9:
+        tp_d = (tp - open_px) * sgn
+        if tp_d > 0:
+            planned_rr = tp_d / init_sl_dist
+
+    sl_outcome_usd: Optional[float] = None
+    current_risk_usd: Optional[float] = None
+    locked_profit_usd: float = 0.0
+    if sl <= 0:
+        sl_status = "UNPROTECTED"
+    else:
+        sl_delta = (sl - open_px) * sgn
+        if usd_per_price is not None:
+            sl_outcome_usd = sl_delta * usd_per_price
+        if sl_outcome_usd is not None and sl_outcome_usd > 0.25:
+            sl_status = "LOCKED_PROFIT"
+            current_risk_usd = 0.0
+            locked_profit_usd = sl_outcome_usd
+        elif sl_delta >= -1e-9:
+            sl_status = "BREAKEVEN"
+            current_risk_usd = 0.0
+            locked_profit_usd = max(0.0, sl_outcome_usd or 0.0)
+        else:
+            sl_status = "PROTECTED"
+            current_risk_usd = abs(sl_outcome_usd) if sl_outcome_usd is not None else risk_usd
+
+    expected_profit_usd: Optional[float] = None
+    if tp > 0 and open_px > 0 and usd_per_price is not None:
+        tp_delta = (tp - open_px) * sgn
+        if tp_delta > 0:
+            expected_profit_usd = tp_delta * usd_per_price
+    if expected_profit_usd is None and risk_usd and planned_rr:
+        expected_profit_usd = risk_usd * planned_rr
+
+    move_pips = ((cur_px - open_px) * sgn / pip) if (open_px > 0 and pip > 0) else 0.0
+    sl_pips = (abs(open_px - sl) / pip) if (open_px > 0 and sl > 0 and pip > 0) else None
+    tp_pips = (abs(tp - open_px) / pip) if (open_px > 0 and tp > 0 and pip > 0) else None
+    dist_to_sl_pips = (((cur_px - sl) * sgn) / pip) if (sl > 0 and pip > 0) else None
+    dist_to_tp_pips = (((tp - cur_px) * sgn) / pip) if (tp > 0 and pip > 0) else None
+
+    progress_to_tp_pct: Optional[float] = None
+    if open_px > 0 and tp > 0:
+        tp_span = (tp - open_px) * sgn
+        if tp_span > 1e-9:
+            progress_to_tp_pct = ((cur_px - open_px) * sgn / tp_span) * 100.0
+
+    current_rr_rem: Optional[float] = None
+    if sl > 0 and tp > 0:
+        rem_gain = (tp - cur_px) * sgn
+        rem_loss = (cur_px - sl) * sgn
+        if rem_gain > 0 and rem_loss > 1e-9:
+            current_rr_rem = rem_gain / rem_loss
+
+    ref_eq = equity if equity > 0 else float(ctx.get("equity") or 0.0)
+    risk_pct: Optional[float] = None
+    if ctx.get("risk_pct_est") is not None:
+        try:
+            risk_pct = float(ctx["risk_pct_est"])
+        except Exception:
+            pass
+    elif risk_usd is not None and ref_eq > 0:
+        risk_pct = (risk_usd / ref_eq) * 100.0
+
+    expected_profit_pct = ((expected_profit_usd / ref_eq) * 100.0) if (expected_profit_usd is not None and ref_eq > 0) else None
+    mfe_usd_est = (float(mfe_r) * risk_usd) if (mfe_r is not None and risk_usd is not None) else None
+    mae_usd_est = (-float(mae_r) * risk_usd) if (mae_r is not None and risk_usd is not None) else None
+
+    return {
+        "pip_size": pip,
+        "initial_sl": init_sl if init_sl > 0 else None,
+        "risk_usd": round(risk_usd, 2) if risk_usd is not None else None,
+        "risk_pct": round(risk_pct, 2) if risk_pct is not None else None,
+        "current_risk_usd": round(current_risk_usd, 2) if current_risk_usd is not None else None,
+        "locked_profit_usd": round(locked_profit_usd, 2),
+        "sl_outcome_usd": round(sl_outcome_usd, 2) if sl_outcome_usd is not None else None,
+        "expected_profit_usd": round(expected_profit_usd, 2) if expected_profit_usd is not None else None,
+        "expected_profit_pct": round(expected_profit_pct, 2) if expected_profit_pct is not None else None,
+        "planned_rr": round(planned_rr, 2) if planned_rr is not None else None,
+        "current_rr_remaining": round(current_rr_rem, 2) if current_rr_rem is not None else None,
+        "sl_status": sl_status,
+        "move_pips": round(move_pips, 1),
+        "sl_pips": round(sl_pips, 1) if sl_pips is not None else None,
+        "tp_pips": round(tp_pips, 1) if tp_pips is not None else None,
+        "dist_to_sl_pips": round(dist_to_sl_pips, 1) if dist_to_sl_pips is not None else None,
+        "dist_to_tp_pips": round(dist_to_tp_pips, 1) if dist_to_tp_pips is not None else None,
+        "progress_to_tp_pct": round(progress_to_tp_pct, 1) if progress_to_tp_pct is not None else None,
+        "mfe_usd_est": round(mfe_usd_est, 2) if mfe_usd_est is not None else None,
+        "mae_usd_est": round(mae_usd_est, 2) if mae_usd_est is not None else None,
+    }
+
+
+def _resolve_timeframe(
+    ticket: int,
+    magic: int,
+    symbol: str,
+    event_tfs: dict[int, str],
+    heartbeats: list[dict],
+) -> str:
+    if ticket in event_tfs and event_tfs[ticket]:
+        return event_tfs[ticket]
+    for h in heartbeats or []:
+        if int(h.get("magic") or 0) == magic and (not symbol or h.get("symbol") == symbol):
+            tf = _clean_tf(h.get("tf"))
+            if tf:
+                return tf
+    for h in heartbeats or []:
+        if int(h.get("magic") or 0) == magic:
+            tf = _clean_tf(h.get("tf"))
+            if tf:
+                return tf
+    meta = config.STRATEGY_BY_MAGIC.get(magic)
+    if meta and meta.get("default_tf"):
+        return str(meta["default_tf"])
+    return ""
+
+
+def enrich_live_positions(
+    positions: list[dict],
+    heartbeats: list[dict],
+    quotes: list[dict],
+    account: Optional[dict] = None,
+) -> tuple[list[dict], dict[str, Any]]:
+    """Attach canonical strategy metadata, timeframe, risk/reward USD, and compute portfolio risk summary."""
+    equity = float((account or {}).get("equity") or (account or {}).get("balance") or 0.0)
+    if not positions:
+        return [], {
+            "total_initial_risk_usd": 0.0,
+            "total_current_risk_usd": 0.0,
+            "total_locked_profit_usd": 0.0,
+            "total_expected_profit_usd": 0.0,
+            "risk_pct_of_equity": 0.0,
+            "expected_pct_of_equity": 0.0,
+            "protected_count": 0,
+            "breakeven_count": 0,
+            "locked_count": 0,
+            "unprotected_count": 0,
+        }
+
+    tickets = [int(p.get("ticket") or 0) for p in positions if int(p.get("ticket") or 0) > 0]
+    meta_by_tk: dict[int, dict[str, Any]] = {}
+    tf_by_tk: dict[int, str] = {}
+    if tickets:
+        placeholders = ",".join("?" for _ in tickets)
+        with _LOCK:
+            conn = get_db()
+            for r in conn.execute(
+                f"SELECT ticket, slippage_pips, spread_pips, context_json FROM open_trade_meta WHERE ticket IN ({placeholders})",
+                tickets,
+            ).fetchall():
+                meta_by_tk[int(r["ticket"])] = {
+                    "slippage_pips": r["slippage_pips"],
+                    "spread_pips": r["spread_pips"],
+                    "ctx": _safe_json_dict(r["context_json"]),
+                }
+            for r in conn.execute(
+                f"""
+                SELECT ticket, tf FROM activity_logs
+                WHERE ticket IN ({placeholders}) AND event IN ('TRADE_OPENED', 'SETUP_ARMED', 'DEAL_FILLED', 'TRADE_BE_MOVED', 'TRADE_PARTIAL_TP') AND tf != ''
+                ORDER BY CASE event WHEN 'TRADE_OPENED' THEN 0 WHEN 'SETUP_ARMED' THEN 1 WHEN 'DEAL_FILLED' THEN 2 ELSE 3 END, id ASC
+                """,
+                tickets,
+            ).fetchall():
+                tk = int(r["ticket"])
+                ctf = _clean_tf(r["tf"])
+                if ctf and tk not in tf_by_tk:
+                    tf_by_tk[tk] = ctf
+
+    q_by_sym = {str(q.get("symbol") or ""): q for q in (quotes or [])}
+    out: list[dict] = []
+    tot_init_risk = 0.0
+    tot_cur_risk = 0.0
+    tot_locked = 0.0
+    tot_exp_profit = 0.0
+    c_prot = c_be = c_lock = c_unp = 0
+
+    for p in positions:
+        tk = int(p.get("ticket") or 0)
+        magic = int(p.get("magic") or 0)
+        sym = str(p.get("symbol") or "")
+        smeta = config.STRATEGY_BY_MAGIC.get(magic) or {}
+        om = meta_by_tk.get(tk) or {}
+        ctx = om.get("ctx") or {}
+        tf = _resolve_timeframe(tk, magic, sym, tf_by_tk, heartbeats)
+        rm = _compute_position_risk_metrics(p, ctx, q_by_sym.get(sym), equity)
+
+        if rm["risk_usd"] is not None:
+            tot_init_risk += rm["risk_usd"]
+        if rm["current_risk_usd"] is not None:
+            tot_cur_risk += rm["current_risk_usd"]
+        tot_locked += rm["locked_profit_usd"]
+        if rm["expected_profit_usd"] is not None:
+            tot_exp_profit += rm["expected_profit_usd"]
+
+        st = rm["sl_status"]
+        if st == "LOCKED_PROFIT":
+            c_lock += 1
+        elif st == "BREAKEVEN":
+            c_be += 1
+        elif st == "PROTECTED":
+            c_prot += 1
+        else:
+            c_unp += 1
+
+        comment_disp = str(p.get("comment") or ctx.get("context") or "").strip()
+        out.append(
+            {
+                **p,
+                "strategy_raw": str(p.get("strategy") or smeta.get("name") or ""),
+                "strategy_label": smeta.get("label") or config.strategy_label(magic),
+                "family": smeta.get("family") or ("Manual" if magic in (0, 900001) else "Live EA"),
+                "regime": smeta.get("regime") or "",
+                "timeframe": tf,
+                "comment_display": comment_disp,
+                "risk_usd": rm["risk_usd"],
+                "risk_pct": rm["risk_pct"],
+                "current_risk_usd": rm["current_risk_usd"],
+                "locked_profit_usd": rm["locked_profit_usd"],
+                "expected_profit_usd": rm["expected_profit_usd"],
+                "expected_profit_pct": rm["expected_profit_pct"],
+                "planned_rr": rm["planned_rr"],
+                "sl_status": rm["sl_status"],
+                "move_pips": rm["move_pips"],
+                "dist_to_sl_pips": rm["dist_to_sl_pips"],
+                "dist_to_tp_pips": rm["dist_to_tp_pips"],
+                "progress_to_tp_pct": rm["progress_to_tp_pct"],
+            }
+        )
+
+    summary = {
+        "total_initial_risk_usd": round(tot_init_risk, 2),
+        "total_current_risk_usd": round(tot_cur_risk, 2),
+        "total_locked_profit_usd": round(tot_locked, 2),
+        "total_expected_profit_usd": round(tot_exp_profit, 2),
+        "risk_pct_of_equity": round((tot_cur_risk / equity) * 100.0, 2) if equity > 0 else 0.0,
+        "expected_pct_of_equity": round((tot_exp_profit / equity) * 100.0, 2) if equity > 0 else 0.0,
+        "protected_count": c_prot,
+        "breakeven_count": c_be,
+        "locked_count": c_lock,
+        "unprotected_count": c_unp,
+    }
+    return out, summary
+
+
+def enrich_trades_list(trades: list[dict]) -> list[dict]:
+    """Attach canonical strategy_label, timeframe, risk_usd, expected_profit_usd, planned_rr to closed trade rows."""
+    if not trades:
+        return []
+    pids = [int(t.get("position_id") or 0) for t in trades if int(t.get("position_id") or 0) > 0]
+    tf_by_pid: dict[int, str] = {}
+    if pids:
+        # Chunk query to avoid SQLite variable limits if > 500 trades
+        with _LOCK:
+            conn = get_db()
+            for i in range(0, len(pids), 400):
+                chunk = pids[i : i + 400]
+                placeholders = ",".join("?" for _ in chunk)
+                for r in conn.execute(
+                    f"""
+                    SELECT ticket, tf FROM activity_logs
+                    WHERE ticket IN ({placeholders}) AND event IN ('TRADE_OPENED', 'SETUP_ARMED', 'DEAL_FILLED', 'TRADE_BE_MOVED', 'TRADE_PARTIAL_TP', 'TRADE_CLOSED') AND tf != ''
+                    ORDER BY CASE event WHEN 'TRADE_OPENED' THEN 0 WHEN 'SETUP_ARMED' THEN 1 WHEN 'DEAL_FILLED' THEN 2 ELSE 3 END, id ASC
+                    """,
+                    chunk,
+                ).fetchall():
+                    tk = int(r["ticket"])
+                    ctf = _clean_tf(r["tf"])
+                    if ctf and tk not in tf_by_pid:
+                        tf_by_pid[tk] = ctf
+
+    out: list[dict] = []
+    for t in trades:
+        pid = int(t.get("position_id") or 0)
+        magic = int(t.get("magic") or 0)
+        smeta = config.STRATEGY_BY_MAGIC.get(magic) or {}
+        ctx = _safe_json_dict(t.get("context_json"))
+        tf = tf_by_pid.get(pid) or str(smeta.get("default_tf") or "")
+        rm = _compute_position_risk_metrics(t, ctx, None, float(ctx.get("equity") or 0.0))
+        out.append(
+            {
+                **t,
+                "strategy_raw": str(t.get("strategy") or smeta.get("name") or ""),
+                "strategy_label": smeta.get("label") or config.strategy_label(magic),
+                "family": smeta.get("family") or ("Manual" if magic in (0, 900001) else "Live EA"),
+                "regime": smeta.get("regime") or "",
+                "timeframe": tf,
+                "risk_usd": rm["risk_usd"],
+                "risk_pct": rm["risk_pct"],
+                "expected_profit_usd": rm["expected_profit_usd"],
+                "planned_rr": rm["planned_rr"],
+            }
+        )
+    return out
+
+
+def _get_ticket_timeline(ticket: int) -> list[dict]:
+    with _LOCK:
+        rows = get_db().execute(
+            """
+            SELECT id, ts_utc, ts_server, ts_epoch, severity, event, magic, ea,
+                   symbol, tf, direction, ticket, reason, data_json
+            FROM activity_logs
+            WHERE ticket = ?
+            ORDER BY ts_epoch ASC, id ASC
+            LIMIT 100
+            """,
+            (ticket,),
+        ).fetchall()
+    out = []
+    for r in rows:
+        d = dict(r)
+        d["tf_clean"] = _clean_tf(d.get("tf"))
+        d["data"] = _safe_json_dict(d.pop("data_json", "{}"))
+        out.append(d)
+    return out
+
+
+def get_closed_trade_detail(position_id: int) -> Optional[dict[str, Any]]:
+    with _LOCK:
+        conn = get_db()
+        row = conn.execute("SELECT * FROM trades WHERE position_id = ?", (position_id,)).fetchone()
+        if not row:
+            return None
+        trade = dict(row)
+        om = conn.execute("SELECT * FROM open_trade_meta WHERE ticket = ?", (position_id,)).fetchone()
+        cm = conn.execute("SELECT * FROM closed_trade_meta WHERE position_id = ?", (position_id,)).fetchone()
+    events = _get_ticket_timeline(position_id)
+    ctx = _safe_json_dict(trade.get("context_json"))
+    if not ctx and om:
+        ctx = _safe_json_dict(om["context_json"])
+
+    magic = int(trade.get("magic") or 0)
+    smeta = config.STRATEGY_BY_MAGIC.get(magic) or {}
+    open_ev = next((e for e in events if e["event"] == "TRADE_OPENED"), None)
+    fill_ev = next((e for e in events if e["event"] in ("DEAL_FILLED", "ORDER_FILLED")), None)
+    close_ev = next((e for e in reversed(events) if e["event"] == "TRADE_CLOSED"), None)
+
+    tf_ev = next(
+        (
+            e
+            for e in events
+            if e.get("tf_clean") and e["event"] in ("TRADE_OPENED", "SETUP_ARMED", "DEAL_FILLED", "TRADE_BE_MOVED", "TRADE_PARTIAL_TP", "TRADE_CLOSED")
+        ),
+        None,
+    )
+    tf = (tf_ev["tf_clean"] if tf_ev else "") or str(smeta.get("default_tf") or "")
+    rm = _compute_position_risk_metrics(trade, ctx, None, float(ctx.get("equity") or 0.0))
+    close_data = close_ev["data"] if close_ev else {}
+    features = ctx.get("features") if isinstance(ctx.get("features"), dict) else {}
+
+    return {
+        "kind": "closed",
+        "ticket": position_id,
+        "position_id": position_id,
+        "symbol": trade.get("symbol") or "",
+        "side": trade.get("side") or "",
+        "volume": float(trade.get("volume") or 0.0),
+        "magic": magic,
+        "strategy_raw": str(trade.get("strategy") or smeta.get("name") or ""),
+        "strategy_label": smeta.get("label") or config.strategy_label(magic),
+        "family": smeta.get("family") or ("Manual" if magic in (0, 900001) else "Live EA"),
+        "regime": smeta.get("regime") or "",
+        "timeframe": tf,
+        "entry_price": float(trade.get("entry_price") or 0.0),
+        "exit_price": float(trade.get("exit_price") or 0.0),
+        "sl": float(trade.get("sl") or 0.0),
+        "initial_sl": float(trade.get("initial_sl") or rm["initial_sl"] or 0.0),
+        "tp": float(trade.get("tp") or 0.0),
+        "entry_time": trade.get("entry_time") or "",
+        "exit_time": trade.get("exit_time") or "",
+        "entry_epoch": int(trade.get("entry_epoch") or 0),
+        "exit_epoch": int(trade.get("exit_epoch") or 0),
+        "duration_sec": int(trade.get("duration_sec") or 0),
+        "gross_profit": float(trade.get("gross_profit") or 0.0),
+        "commission": float(trade.get("commission") or 0.0),
+        "swap": float(trade.get("swap") or 0.0),
+        "fee": float(trade.get("fee") or 0.0),
+        "net_profit": float(trade.get("net_profit") or 0.0),
+        "realized_r": float(trade.get("realized_r") or 0.0),
+        "mfe_r": trade.get("mfe_r"),
+        "mae_r": trade.get("mae_r"),
+        "mfe_usd": trade.get("mfe_usd") if trade.get("mfe_usd") is not None else rm["mfe_usd_est"],
+        "mae_usd": trade.get("mae_usd") if trade.get("mae_usd") is not None else rm["mae_usd_est"],
+        "capture_efficiency": trade.get("capture_efficiency"),
+        "giveback_r": trade.get("giveback_r"),
+        "out_deals": int(trade.get("out_deals") or 1),
+        "exit_reason": trade.get("exit_reason") or (cm["exit_reason"] if cm else "") or "",
+        "comment": str(trade.get("comment") or ""),
+        "context_note": str(ctx.get("context") or (open_ev["reason"] if open_ev else "") or ""),
+        "risk": rm,
+        "execution": {
+            "order_kind": ctx.get("order_kind") or (fill_ev["data"].get("deal_reason") if fill_ev else None),
+            "req_price": ctx.get("req_price"),
+            "fill_price": ctx.get("fill_price") or float(trade.get("entry_price") or 0.0),
+            "slippage_pips": trade.get("slippage_pips") if trade.get("slippage_pips") is not None else ctx.get("slippage_pips"),
+            "slippage_points": trade.get("slippage_points") if trade.get("slippage_points") is not None else ctx.get("slippage_points"),
+            "spread_pips": trade.get("spread_pips") if trade.get("spread_pips") is not None else ctx.get("spread_pips"),
+            "atr": ctx.get("atr"),
+            "sl_units": ctx.get("sl_units") or rm["sl_pips"],
+            "tp_units": ctx.get("tp_units") or rm["tp_pips"],
+            "deal_reason": (fill_ev["data"].get("deal_reason") if fill_ev else None),
+            "max_fav_price": close_data.get("max_fav_price"),
+            "max_adv_price": close_data.get("max_adv_price"),
+            "time_to_mfe_sec": close_data.get("time_to_mfe_sec"),
+            "time_to_mae_sec": close_data.get("time_to_mae_sec"),
+            "entry_equity": ctx.get("equity"),
+            "entry_balance": ctx.get("balance"),
+            "entry_free_margin": ctx.get("free_margin"),
+        },
+        "features": features,
+        "events": events,
+    }
+
+
+def get_open_position_detail(ticket: int, state: dict[str, Any]) -> Optional[dict[str, Any]]:
+    positions = state.get("positions") or []
+    pos = next((p for p in positions if int(p.get("ticket") or 0) == ticket), None)
+    if not pos:
+        return get_closed_trade_detail(ticket)
+
+    with _LOCK:
+        om = get_db().execute("SELECT * FROM open_trade_meta WHERE ticket = ?", (ticket,)).fetchone()
+    events = _get_ticket_timeline(ticket)
+    ctx = _safe_json_dict(om["context_json"]) if om else {}
+    open_ev = next((e for e in events if e["event"] == "TRADE_OPENED"), None)
+    fill_ev = next((e for e in events if e["event"] in ("DEAL_FILLED", "ORDER_FILLED")), None)
+    if not ctx and open_ev:
+        ctx = open_ev["data"]
+
+    magic = int(pos.get("magic") or 0)
+    sym = str(pos.get("symbol") or "")
+    smeta = config.STRATEGY_BY_MAGIC.get(magic) or {}
+    hbs = state.get("heartbeats") or []
+    hb = next((h for h in hbs if int(h.get("magic") or 0) == magic and h.get("symbol") == sym), None)
+    if not hb:
+        hb = next((h for h in hbs if int(h.get("magic") or 0) == magic), None)
+    quote = next((q for q in (state.get("quotes") or []) if q.get("symbol") == sym), None)
+    acc = state.get("account") or {}
+    equity = float(acc.get("equity") or acc.get("balance") or 0.0)
+
+    ev_tfs = {ticket: _clean_tf(open_ev["tf"])} if (open_ev and open_ev.get("tf")) else {}
+    tf = _resolve_timeframe(ticket, magic, sym, ev_tfs, hbs)
+    rm = _compute_position_risk_metrics(pos, ctx, quote, equity)
+    features = ctx.get("features") if isinstance(ctx.get("features"), dict) else {}
+
+    open_ep = int(pos.get("open_epoch") or 0)
+    dur_sec = max(0, int(time.time()) - open_ep) if open_ep > 0 else 0
+
+    return {
+        "kind": "open",
+        "ticket": ticket,
+        "position_id": ticket,
+        "symbol": sym,
+        "side": str(pos.get("side") or ""),
+        "volume": float(pos.get("volume") or 0.0),
+        "magic": magic,
+        "strategy_raw": str(pos.get("strategy") or smeta.get("name") or ""),
+        "strategy_label": smeta.get("label") or config.strategy_label(magic),
+        "family": smeta.get("family") or ("Manual" if magic in (0, 900001) else "Live EA"),
+        "regime": smeta.get("regime") or "",
+        "timeframe": tf,
+        "entry_price": float(pos.get("open_price") or 0.0),
+        "current_price": float(pos.get("current_price") or 0.0),
+        "sl": float(pos.get("sl") or 0.0),
+        "initial_sl": float(rm["initial_sl"] or pos.get("sl") or 0.0),
+        "tp": float(pos.get("tp") or 0.0),
+        "entry_time": pos.get("open_time") or "",
+        "entry_epoch": open_ep,
+        "duration_sec": dur_sec,
+        "profit": float(pos.get("profit") or 0.0),
+        "swap": float(pos.get("swap") or 0.0),
+        "current_r": float(pos.get("current_r") or 0.0),
+        "mfe_r": pos.get("mfe_r"),
+        "mae_r": pos.get("mae_r"),
+        "mfe_usd": rm["mfe_usd_est"],
+        "mae_usd": rm["mae_usd_est"],
+        "comment": str(pos.get("comment") or ""),
+        "context_note": str(ctx.get("context") or (open_ev["reason"] if open_ev else "") or ""),
+        "risk": rm,
+        "quote": quote,
+        "heartbeat": {
+            "status": hb.get("status"),
+            "online": hb.get("online"),
+            "age_sec": hb.get("age_sec"),
+            "detail": hb.get("detail") or hb.get("reason") or "",
+            "spread_pips": hb.get("spread_pips"),
+            "atr": hb.get("atr"),
+            "tf": _clean_tf(hb.get("tf")),
+        } if hb else None,
+        "execution": {
+            "order_kind": ctx.get("order_kind") or (fill_ev["data"].get("deal_reason") if fill_ev else None),
+            "req_price": ctx.get("req_price"),
+            "fill_price": ctx.get("fill_price") or float(pos.get("open_price") or 0.0),
+            "slippage_pips": (om["slippage_pips"] if om and om["slippage_pips"] is not None else ctx.get("slippage_pips")),
+            "slippage_points": (om["slippage_points"] if om and om["slippage_points"] is not None else ctx.get("slippage_points")),
+            "spread_pips": (om["spread_pips"] if om and om["spread_pips"] is not None else ctx.get("spread_pips")),
+            "atr": ctx.get("atr") or (hb.get("atr") if hb else None),
+            "sl_units": ctx.get("sl_units") or rm["sl_pips"],
+            "tp_units": ctx.get("tp_units") or rm["tp_pips"],
+            "deal_reason": (fill_ev["data"].get("deal_reason") if fill_ev else None),
+            "entry_equity": ctx.get("equity"),
+            "entry_balance": ctx.get("balance"),
+            "entry_free_margin": ctx.get("free_margin"),
+        },
+        "features": features,
+        "events": events,
+    }
+
+
 def get_equity_curve(days: int = 90) -> list[dict]:
     since_ep = int(time.time()) - days * 86400 if days > 0 else 0
     with _LOCK:
@@ -1262,6 +1859,24 @@ def compute_analytics(days: int = 365, magic: Optional[int] = None, symbol: Opti
         for m_ in sorted(month_map.values(), key=lambda x: x["month"])
     ]
 
+    win_durations = [t["duration_sec"] for t in wins if t["duration_sec"] > 0]
+    loss_durations = [t["duration_sec"] for t in losses if t["duration_sec"] > 0]
+    loss_mae = [t["mae_r"] for t in losses if t["mae_r"] is not None]
+    win_loss_comparison = {
+        "avg_win_usd": round(avg_win, 2),
+        "avg_loss_usd": round(avg_loss, 2),
+        "avg_win_r": round(sum(win_rs_list) / len(win_rs_list), 2) if win_rs_list else None,
+        "avg_loss_r": round(abs(sum(loss_rs_list) / len(loss_rs_list)), 2) if loss_rs_list else None,
+        "avg_win_hold_min": round(sum(win_durations) / len(win_durations) / 60.0, 1) if win_durations else 0.0,
+        "avg_loss_hold_min": round(sum(loss_durations) / len(loss_durations) / 60.0, 1) if loss_durations else 0.0,
+        "avg_win_mfe_r": round(sum(win_mfe) / len(win_mfe), 2) if win_mfe else None,
+        "avg_win_mae_r": round(sum(win_mae) / len(win_mae), 2) if win_mae else None,
+        "avg_loss_mfe_r": round(sum(loss_mfe) / len(loss_mfe), 2) if loss_mfe else None,
+        "avg_loss_mae_r": round(sum(loss_mae) / len(loss_mae), 2) if loss_mae else None,
+        "max_consec_wins": max_cw,
+        "max_consec_losses": max_cl,
+    }
+
     return {
         "kpis": {
             "total_trades": total,
@@ -1313,6 +1928,7 @@ def compute_analytics(days: int = 365, magic: Optional[int] = None, symbol: Opti
         "daily_pnl": daily_pnl,
         "monthly": monthly,
         "r_distribution": r_hist,
+        "win_loss_comparison": win_loss_comparison,
         "insights": insights,
     }
 

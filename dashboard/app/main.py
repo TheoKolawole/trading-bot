@@ -175,6 +175,37 @@ async def api_workspaces(_sess: dict = Depends(auth.require_auth)):
     }
 
 
+@app.get("/api/workspaces/summary")
+async def api_workspaces_summary(_sess: dict = Depends(auth.require_auth)):
+    """Lightweight live pulse across all configured portfolio workspaces."""
+    out = []
+    for w in config.WORKSPACES:
+        client = bridge_manager.get(w.id)
+        st = client.read_state_now()
+        acc = st.get("account") or {}
+        ctrls = st.get("controls") or {}
+        pos = st.get("positions") or []
+        pr = st.get("portfolio_risk") or {}
+        out.append(
+            {
+                "id": w.id,
+                "label": w.label,
+                "description": w.description,
+                "bridge_online": bool(st.get("bridge_online")),
+                "global_paused": bool(ctrls.get("global_paused")),
+                "trade_mode": acc.get("trade_mode") or "DEMO",
+                "currency": acc.get("currency") or "USD",
+                "balance": acc.get("balance"),
+                "equity": acc.get("equity"),
+                "floating_pnl": acc.get("profit"),
+                "open_positions": len(pos),
+                "current_risk_usd": pr.get("total_current_risk_usd"),
+                "expected_profit_usd": pr.get("total_expected_profit_usd"),
+            }
+        )
+    return {"workspaces": out}
+
+
 # --- Overview, EAs & Analytics
 @app.get("/api/overview")
 async def api_overview(
@@ -185,7 +216,7 @@ async def api_overview(
     state = client.read_state_now()
     analytics = db.compute_analytics(days=days)
     equity_curve = db.get_equity_curve(days=days)
-    recent_trades = db.get_trades(days=days, limit=50)
+    recent_trades = db.enrich_trades_list(db.get_trades(days=days, limit=50))
     return {
         "workspace": client.ws_cfg.id,
         "workspace_label": client.ws_cfg.label,
@@ -219,14 +250,46 @@ async def api_trades(
     magic: Optional[int] = Query(default=None),
     symbol: Optional[str] = Query(default=None),
     limit: int = Query(default=1000, ge=1, le=5000),
+    enrich: bool = Query(default=True),
     _client: MT5BridgeClient = Depends(get_workspace_client),
     _sess: dict = Depends(auth.require_auth),
 ):
     """Closed-trade journal feed (newest first) used by the Journal tab."""
+    rows = db.get_trades(magic=magic, symbol=symbol, days=days, limit=limit)
     return {
-        "trades": db.get_trades(magic=magic, symbol=symbol, days=days, limit=limit),
+        "trades": db.enrich_trades_list(rows) if enrich else rows,
         "strategies": config.strategies_for_workspace(_client.ws_cfg.id),
     }
+
+
+@app.get("/api/positions/{ticket}")
+async def api_position_detail(
+    ticket: int,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    _sess: dict = Depends(auth.require_auth),
+):
+    """Comprehensive live + historical detail for an open position (falls back to closed trade)."""
+    state = client.read_state_now()
+    detail = db.get_open_position_detail(ticket, state)
+    if not detail:
+        raise HTTPException(status_code=404, detail=f"Position #{ticket} not found")
+    return detail
+
+
+@app.get("/api/trades/{position_id}")
+async def api_trade_detail(
+    position_id: int,
+    client: MT5BridgeClient = Depends(get_workspace_client),
+    _sess: dict = Depends(auth.require_auth),
+):
+    """Comprehensive detail for a closed trade (falls back to open position if still live)."""
+    detail = db.get_closed_trade_detail(position_id)
+    if not detail:
+        state = client.read_state_now()
+        detail = db.get_open_position_detail(position_id, state)
+    if not detail:
+        raise HTTPException(status_code=404, detail=f"Trade #{position_id} not found")
+    return detail
 
 
 @app.get("/api/eas")
@@ -260,6 +323,8 @@ async def api_eas(
                 "online_charts": sum(1 for h in m_hbs if h.get("online")),
                 "open_positions": len(m_pos),
                 "floating_pnl": round(sum(float(p.get("profit") or 0.0) for p in m_pos), 2),
+                "open_risk_usd": round(sum(float(p.get("current_risk_usd") or 0.0) for p in m_pos), 2),
+                "expected_profit_usd": round(sum(float(p.get("expected_profit_usd") or 0.0) for p in m_pos), 2),
                 "stats": perf_map.get(m, {}),
             }
         )

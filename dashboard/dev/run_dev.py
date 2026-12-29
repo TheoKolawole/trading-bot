@@ -27,6 +27,9 @@ def main() -> None:
         {"id": "apex", "label": "Apex High-RR", "description": "Asymmetric 2.2R-2.4R portfolio",
          "bridge_dir": str(ROOT / "apex" / "trading_bridge"), "mt5_logs_dir": str(ROOT / "apex" / "logs"),
          "mql5_logs_dir": str(ROOT / "apex" / "logs" / "MQL5" / "Logs"), "db_path": str(ROOT / "apex.db")},
+        {"id": "lab2", "label": "Lab2 High-RR", "description": "14-Pair Asymmetric >=2.1R Forex Portfolio",
+         "bridge_dir": str(ROOT / "lab2" / "trading_bridge"), "mt5_logs_dir": str(ROOT / "lab2" / "logs"),
+         "mql5_logs_dir": str(ROOT / "lab2" / "logs" / "MQL5" / "Logs"), "db_path": str(ROOT / "lab2.db")},
     ]
     env = {
         **os.environ,
@@ -38,7 +41,7 @@ def main() -> None:
         "DB_PATH": str(ROOT / "ict.db"),
     }
     ROOT.mkdir(parents=True, exist_ok=True)
-    mock = subprocess.Popen([sys.executable, str(HERE / "mock_bridge.py"), "--root", str(ROOT)], env=env)
+    mock = subprocess.Popen([sys.executable, str(HERE / "mock_bridge.py"), "--root", str(ROOT), "--workspaces", "ict,apex,lab2"], env=env)
     try:
         subprocess.run(
             [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", port],

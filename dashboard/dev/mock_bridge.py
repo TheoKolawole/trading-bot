@@ -38,6 +38,12 @@ STRATS = {
              (750635, "AMR Gold Rebound (2.30R)", "ApexMultiRegime_EA"),
              (740430, "PBRK Gold M30 Squeeze (2.40R)", "PortfolioBreakout_EA"),
              (740434, "PMR GBPUSD H1 Pullback (2.30R)", "PortfolioMeanRev_EA")],
+    "lab2": [(20261102, "PoolA EURUSDm M30 (2.22R)", "PoolA_Core_EA"),
+             (20261401, "PoolD USDCADm H1 (2.24R)", "PoolD_Core_EA"),
+             (20261302, "PoolC AUDJPYm M30 (2.12R)", "PoolC_MeanRevert_EA"),
+             (20261101, "TrendPullback EURCADm M30 (2.22R)", "TrendPullback_MTF_EA"),
+             (20261205, "PoolB NZDUSDm H1 (2.38R)", "PoolB_MeanRev_EA"),
+             (20261303, "PoolC CADJPYm M15 (2.15R)", "PoolC_MeanRevert_EA")],
 }
 EXIT_REASONS = ["TP", "SL", "SL", "EA_EXIT", "BE", "TRAIL", "EOD_FLATTEN", "MANUAL"]
 
@@ -74,13 +80,17 @@ def build_history(ws: str, rng: random.Random, days: int = 100) -> list[dict]:
             mae = round(rng.uniform(0.05, 0.5), 2) if r > 0 else round(rng.uniform(0.7, 1.0), 2)
             base, dg, pip = SYMBOLS[sym]
             ep = round(base * (1 + rng.uniform(-0.01, 0.01)), dg)
+            sgn = 1 if side == "BUY" else -1
+            init_sl = round(ep - sgn * 15 * pip, dg)
+            tp_px = round(ep + sgn * 15 * pip * 2.2, dg)
             pid += 1
             exit_reason = "TP" if r >= 1.8 else ("SL" if r <= -0.8 else rng.choice(EXIT_REASONS))
+            cur_sl = round(ep + sgn * 1 * pip, dg) if exit_reason in ("BE", "TRAIL") else init_sl
             trades.append({
                 "position_id": pid, "magic": magic, "strategy": label, "symbol": sym, "side": side,
                 "volume": round(rng.choice([0.05, 0.1, 0.2, 0.5]), 2),
-                "entry_price": ep, "exit_price": round(ep + (1 if side == "BUY" else -1) * r * 15 * pip, dg),
-                "sl": ep, "initial_sl": round(ep - (1 if side == "BUY" else -1) * 15 * pip, dg), "tp": ep,
+                "entry_price": ep, "exit_price": round(ep + sgn * r * 15 * pip, dg),
+                "sl": cur_sl, "initial_sl": init_sl, "tp": tp_px,
                 "entry_time": iso(entry_ep), "exit_time": iso(entry_ep + dur),
                 "entry_epoch": entry_ep, "exit_epoch": entry_ep + dur, "duration_sec": dur,
                 "gross_profit": net + 1.4, "commission": -1.2, "swap": -0.2, "fee": 0.0, "net_profit": net,
@@ -134,20 +144,79 @@ class Mock:
         self.history = build_history(ws, self.rng)
         self.balance += sum(t["net_profit"] for t in self.history)
         self.positions = []
-        for i in range(4):
-            magic, label, _ = self.rng.choice(STRATS[ws])
-            sym = self.rng.choice(list(SYMBOLS))
+        pos_events = []
+        tfs = ["PERIOD_M5", "PERIOD_M15", "PERIOD_M30", "PERIOD_H1"]
+        for i in range(5):
+            magic, label, ea_name = self.rng.choice(STRATS[ws])
+            sym = list(SYMBOLS)[i % len(SYMBOLS)]
             base, dg, pip = SYMBOLS[sym]
             side = self.rng.choice(["BUY", "SELL"])
-            self.positions.append({"ticket": 9_100_000 + i, "magic": magic, "strategy": label, "symbol": sym,
-                                   "side": side, "volume": self.rng.choice([0.1, 0.2, 0.3]),
-                                   "open_price": base * (1 - self.rng.uniform(-0.001, 0.001)),
-                                   "stop": 18 * pip, "open_epoch": int(time.time()) - self.rng.randint(600, 40000)})
+            sgn = 1 if side == "BUY" else -1
+            op = base * (1 - self.rng.uniform(-0.0008, 0.0008))
+            stop = 18 * pip
+            vol = self.rng.choice([0.07, 0.1, 0.15, 0.2])
+            open_ep = int(time.time()) - self.rng.randint(1200, 32000)
+            tk = 9_100_000 + i
+            tf = tfs[i % len(tfs)]
+            sl_orig = op - sgn * stop
+            tp_px = op + sgn * stop * 2.2
+            risk_usd = round(18.0 * vol * 10, 2)
+            # Make position #0 already moved to Break-Even into slight locked profit!
+            sl_ov = (op + sgn * 4 * pip) if i == 0 else None
+            self.positions.append({
+                "ticket": tk, "magic": magic, "strategy": ea_name, "symbol": sym,
+                "side": side, "volume": vol, "open_price": op, "stop": stop,
+                "open_epoch": open_ep, "sl_override": sl_ov, "comment": f"{ea_name[:12]}_{side[0]}",
+            })
+            pos_events.append({
+                "ts_utc": iso(open_ep), "event": "TRADE_OPENED", "magic": magic, "ea": ea_name,
+                "symbol": sym, "tf": tf, "direction": side, "ticket": tk,
+                "reason": f"Sweep=PDL | OB=1 | SMT=0 | {ea_name[:10]}",
+                "data": {
+                    "ticket": tk, "order_kind": "MARKET" if i % 2 == 0 else "PENDING",
+                    "lots": vol, "req_price": round(op, dg), "fill_price": round(op, dg),
+                    "sl": round(sl_orig, dg), "tp": round(tp_px, dg),
+                    "sl_dist": round(stop, dg), "tp_dist": round(stop * 2.2, dg),
+                    "sl_units": 18.0, "tp_units": 39.6,
+                    "slippage_pips": round(self.rng.uniform(0.0, 0.3), 2),
+                    "slippage_points": round(self.rng.uniform(0.0, 3.0), 1),
+                    "spread_pips": round(self.rng.uniform(0.5, 1.4), 1),
+                    "atr": round(6.5 * pip, dg), "planned_rr": 2.2,
+                    "risk_money_est": risk_usd, "risk_pct_est": round(risk_usd / max(self.balance, 1) * 100, 2),
+                    "equity": round(self.balance, 2), "balance": round(self.balance, 2),
+                    "free_margin": round(self.balance * 0.94, 2),
+                    "context": f"Sweep=PDL | OB=1 | {ea_name[:12]}_{side[0]}",
+                    "features": {
+                        "strategy_family": ea_name, "mode": "SWEEP_RETEST",
+                        "atr_pips": 6.5, "sl_atr": 2.75, "rsi": round(self.rng.uniform(35, 65), 1),
+                        "h1_adx": round(self.rng.uniform(18, 34), 1), "ob": True, "smt": i % 2 == 0,
+                    },
+                },
+            })
+            pos_events.append({
+                "ts_utc": iso(open_ep + 1), "event": "DEAL_FILLED", "magic": magic, "ea": ea_name,
+                "symbol": sym, "tf": tf, "direction": side, "ticket": tk,
+                "reason": f"Filled {vol:.2f} {sym} @ {op:.{dg}f} (Pos #{tk} | slip=0.10p | EA)",
+                "data": {"position_id": tk, "deal": tk + 500, "order": tk, "volume": vol,
+                         "fill_price": round(op, dg), "sl": round(sl_orig, dg), "tp": round(tp_px, dg),
+                         "slippage_pips": 0.1, "spread_pips": 0.8, "deal_reason": "EA"},
+            })
+            if i == 0:
+                pos_events.append({
+                    "ts_utc": iso(open_ep + 3600), "event": "TRADE_BE_MOVED", "magic": magic, "ea": ea_name,
+                    "symbol": sym, "tf": tf, "direction": side, "ticket": tk,
+                    "reason": f"SL {sl_orig:.{dg}f} -> {sl_ov:.{dg}f} (+1.05R)",
+                    "data": {"ticket": tk, "old_sl": round(sl_orig, dg), "new_sl": round(sl_ov, dg), "profit_r": 1.05},
+                })
         self.orders = [{"ticket": 9_200_001, "magic": STRATS[ws][0][0], "strategy": STRATS[ws][0][1], "symbol": "EURUSDm",
                         "type": "ORDER_TYPE_BUY_LIMIT", "volume": 0.1, "price": 1.0820, "sl": 1.0800, "tp": 1.0880,
                         "setup_time": iso(time.time() - 1800), "comment": "ICT"}]
         (self.bridge / "history.json").write_text(json.dumps({"trades": self.history}))
-        for key, rows in build_events(ws, self.rng).items():
+        ev_map = build_events(ws, self.rng)
+        today_key = datetime.fromtimestamp(time.time(), tz=timezone.utc).strftime("%Y%m%d")
+        ev_map.setdefault(today_key, []).extend(pos_events)
+        ev_map[today_key].sort(key=lambda r: r["ts_utc"])
+        for key, rows in ev_map.items():
             (self.bridge / "events" / f"events_{key}.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
         (self.logs / "MQL5" / "Logs" / "20260101.log").write_text(
             "\n".join(f"0\t{iso(time.time()-i*60)}\tExperts\tICT_Forex_2022_EA EURUSDm,M15: heartbeat ok #{i}" for i in range(60)))
@@ -265,7 +334,7 @@ class Mock:
                 "volume": p["volume"], "open_price": fmt(s, p["open_price"]), "current_price": fmt(s, cur),
                 "sl": fmt(s, sl_px) if sl_px else 0.0, "tp": fmt(s, tp_px) if tp_px else 0.0,
                 "profit": pl, "swap": -0.4, "open_time": iso(p["open_epoch"]), "open_epoch": p["open_epoch"],
-                "comment": "mock", "current_r": round(r, 2), "mfe_r": round(max(p["mfe"], 0), 2),
+                "comment": p.get("comment") or "mock", "current_r": round(r, 2), "mfe_r": round(max(p["mfe"], 0), 2),
                 "mae_r": round(max(p["mae"], 0), 2)})
         equity = self.balance + floating
         margin = sum(p["volume"] * 1200 for p in self.positions)
@@ -289,9 +358,12 @@ class Mock:
         except OSError:  # Windows: target briefly locked by the reader; retry next tick
             pass
         for i, (magic, label, ea) in enumerate(STRATS[self.ws][:-1]):
+            sym = list(SYMBOLS)[i % len(SYMBOLS)]
             hb = {"ts_epoch": int(now) - (0 if i != 3 else 400), "magic": magic, "ea": ea,
-                  "symbol": list(SYMBOLS)[i % len(SYMBOLS)], "tf": "PERIOD_M15" if i % 2 else "PERIOD_H1",
-                  "status": "PAUSED" if self.paused.get(str(magic)) or self.global_paused else "ACTIVE", "reason": ""}
+                  "symbol": sym, "tf": "PERIOD_M15" if i % 2 else "PERIOD_H1",
+                  "status": "PAUSED" if self.paused.get(str(magic)) or self.global_paused else "ACTIVE",
+                  "detail": "NEXT: USD CPI Release (03h14m)" if i == 0 else f"Scanning {sym} · ADX 24.5",
+                  "spread_pips": 0.8 + i * 0.2, "atr": round(SYMBOLS[sym][2] * 7.2, SYMBOLS[sym][1]), "reason": ""}
             (self.bridge / "heartbeats" / f"hb_{magic}.json").write_text(json.dumps(hb))
 
 
