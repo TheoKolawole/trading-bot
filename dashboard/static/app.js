@@ -126,6 +126,7 @@
     state.easData = null;
     state.analytics = null;
     $("accountMeta").textContent = "Switching portfolio...";
+    if ($("sidebarAccountMeta")) $("sidebarAccountMeta").textContent = "Switching portfolio...";
     ["anStrategyFilter", "logMagicFilter"].forEach((id) => {
       const el = $(id);
       if (el) el.innerHTML = `<option value="">All Strategies</option>`;
@@ -194,9 +195,52 @@
     showLogin();
   });
 
-  // --- NAVIGATION ---
+  // --- NAVIGATION & MOBILE SIDEBAR DRAWER ---
+  function openSidebar() {
+    const nav = $("mainNav");
+    const bd = $("sidebarBackdrop");
+    const btn = $("sidebarToggleBtn");
+    if (!nav) return;
+    nav.classList.add("open");
+    if (bd) {
+      bd.classList.remove("hidden");
+      requestAnimationFrame(() => bd.classList.add("open"));
+    }
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    document.body.classList.add("sidebar-open");
+  }
+
+  function closeSidebar() {
+    const nav = $("mainNav");
+    const bd = $("sidebarBackdrop");
+    const btn = $("sidebarToggleBtn");
+    if (!nav) return;
+    nav.classList.remove("open");
+    if (bd) {
+      bd.classList.remove("open");
+      bd.classList.add("hidden");
+    }
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("sidebar-open");
+  }
+
+  function toggleSidebar() {
+    const nav = $("mainNav");
+    if (!nav) return;
+    if (nav.classList.contains("open")) closeSidebar();
+    else openSidebar();
+  }
+
+  if ($("sidebarToggleBtn")) $("sidebarToggleBtn").addEventListener("click", toggleSidebar);
+  if ($("sidebarCloseBtn")) $("sidebarCloseBtn").addEventListener("click", closeSidebar);
+  if ($("sidebarBackdrop")) $("sidebarBackdrop").addEventListener("click", closeSidebar);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeSidebar();
+  });
+
   function switchTab(tab) {
     state.activeTab = tab;
+    closeSidebar();
     document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
     document.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
     if (tab === "overview") loadOverview();
@@ -242,12 +286,15 @@
     const ctrls = s.controls || {};
 
     $("bridgeDot").className = `brand-dot ${online ? "" : "offline"}`;
+    if ($("sidebarDot")) $("sidebarDot").className = `brand-dot ${online ? "" : "offline"}`;
     $("bridgeBadge").textContent = online ? `BRIDGE: LIVE (${s.bridge_age_sec ?? 0}s)` : "BRIDGE: OFFLINE";
     $("bridgeBadge").className = `badge ${online ? "badge-ok" : "badge-real"}`;
     $("bridgeWarning").classList.toggle("hidden", online);
 
     if (acc.login) {
-      $("accountMeta").textContent = `#${acc.login} · ${acc.server || ""} · Algo ${acc.algo_trading ? "ON" : "OFF"}`;
+      const metaText = `#${acc.login} · ${acc.server || ""} · Algo ${acc.algo_trading ? "ON" : "OFF"}`;
+      $("accountMeta").textContent = metaText;
+      if ($("sidebarAccountMeta")) $("sidebarAccountMeta").textContent = metaText;
       const isReal = acc.trade_mode === "REAL";
       $("modeBadge").textContent = isReal ? "REAL LIVE" : "DEMO";
       $("modeBadge").className = `badge ${isReal ? "badge-real" : "badge-demo"}`;
@@ -855,7 +902,7 @@
             <td>${esc(l.ea)}</td>
             <td><strong>${esc(l.symbol)}</strong></td>
             <td>${esc(l.direction)}</td>
-            <td style="white-space:normal;min-width:280px">
+            <td class="col-reason">
               <div>${esc(l.reason)}</div>
               ${renderDataChips(l.data)}
             </td>
@@ -872,7 +919,7 @@
           <td>${esc(a.ip)}</td>
           <td><strong>${esc(a.action)}</strong></td>
           <td><span class="badge ${a.ok ? "badge-ok" : "badge-real"}">${a.ok ? "OK" : "DENIED"}</span></td>
-          <td style="white-space:normal;min-width:220px">${esc(a.detail)}</td>
+          <td class="col-detail">${esc(a.detail)}</td>
         </tr>
       `).join("") : `<tr><td colspan="6" class="muted">No audit entries</td></tr>`;
 
@@ -919,7 +966,7 @@
     const g = prepCanvas("equityChart");
     if (!g) return;
     const { ctx, w, h } = g;
-    const pad = { l: 56, r: 16, t: 16, b: 28 };
+    const pad = { l: w < 380 ? 48 : 56, r: 12, t: 16, b: 28 };
     const useEq = (!tradeCurve || tradeCurve.length < 2) && eqSnapshots && eqSnapshots.length >= 2;
     const pts = useEq ? eqSnapshots.map((p) => p.equity) : (tradeCurve || []).map((p) => p.cum_pnl);
     $("curveSubtitle").textContent = useEq ? "Live Account Equity Snapshots" : `Cumulative Closed P&L (${pts.length} trades)`;
@@ -998,7 +1045,9 @@
     }
 
     const maxC = Math.max(...rows.map((r) => r.count), 1);
-    const padL = 148, padR = 36, padT = 10;
+    const padL = Math.min(148, Math.max(92, Math.round(w * 0.42)));
+    const padR = 32, padT = 10;
+    const maxChars = Math.max(12, Math.floor((padL - 14) / 6.6));
     const rowH = Math.min(28, (h - padT - 10) / rows.length);
     ctx.font = "11px monospace";
     rows.forEach((r, idx) => {
@@ -1006,7 +1055,8 @@
       const bw = Math.max(4, ((w - padL - padR) * r.count) / maxC);
       ctx.fillStyle = "#cbd5e1";
       ctx.textAlign = "right";
-      ctx.fillText(r.label.slice(0, 20), padL - 8, y + rowH * 0.65);
+      const lbl = r.label.length > maxChars ? `${r.label.slice(0, maxChars - 1)}…` : r.label;
+      ctx.fillText(lbl, padL - 8, y + rowH * 0.65);
       ctx.fillStyle = r.color;
       ctx.fillRect(padL, y + 4, bw, Math.max(10, rowH - 10));
       ctx.fillStyle = "#e6edf7";
@@ -1060,12 +1110,12 @@
       drawEmptyChart(ctx, w, h, "No closed trades yet to break down by UTC hour");
       return;
     }
-    const pad = { l: 48, r: 10, t: 14, b: 26 };
+    const pad = { l: w < 380 ? 38 : 48, r: 10, t: 14, b: 26 };
     const cw = w - pad.l - pad.r;
     const ch = h - pad.t - pad.b;
     const maxAbs = Math.max(10, ...byHour.map((x) => Math.abs(x.net_pnl)));
     const y0 = pad.t + ch / 2;
-    const barW = Math.max(4, cw / 24 - 3);
+    const barW = Math.max(3, cw / 24 - 2);
 
     ctx.strokeStyle = "rgba(139,155,180,0.3)";
     ctx.beginPath(); ctx.moveTo(pad.l, y0); ctx.lineTo(w - pad.r, y0); ctx.stroke();
@@ -1086,6 +1136,7 @@
   }
 
   window.addEventListener("resize", () => {
+    if (window.innerWidth > 900) closeSidebar();
     if (state.overview && state.activeTab === "overview") {
       drawEquityChart(state.overview.analytics.trade_curve, state.overview.equity_curve);
     }
