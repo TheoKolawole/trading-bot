@@ -213,6 +213,22 @@ async def api_analytics(
     }
 
 
+@app.get("/api/trades")
+async def api_trades(
+    days: int = Query(default=90, ge=0, le=3650),
+    magic: Optional[int] = Query(default=None),
+    symbol: Optional[str] = Query(default=None),
+    limit: int = Query(default=1000, ge=1, le=5000),
+    _client: MT5BridgeClient = Depends(get_workspace_client),
+    _sess: dict = Depends(auth.require_auth),
+):
+    """Closed-trade journal feed (newest first) used by the Journal tab."""
+    return {
+        "trades": db.get_trades(magic=magic, symbol=symbol, days=days, limit=limit),
+        "strategies": config.strategies_for_workspace(_client.ws_cfg.id),
+    }
+
+
 @app.get("/api/eas")
 async def api_eas(
     client: MT5BridgeClient = Depends(get_workspace_client),

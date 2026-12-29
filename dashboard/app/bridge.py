@@ -364,8 +364,9 @@ class MT5BridgeClient:
             self._task.cancel()
             try:
                 await self._task
-            except Exception:
+            except (asyncio.CancelledError, Exception):
                 pass
+            self._task = None
 
 
 class MT5BridgeManager:

@@ -1195,9 +1195,83 @@ def compute_analytics(days: int = 365, magic: Optional[int] = None, symbol: Opti
             }
         )
 
+    # Extended professional performance statistics (additive, backwards compatible)
+    cur_cw = 0
+    max_cw = 0
+    for t in trades_asc:
+        if t["net_profit"] > 0:
+            cur_cw += 1
+            max_cw = max(max_cw, cur_cw)
+        else:
+            cur_cw = 0
+    payoff_ratio = (avg_win / avg_loss) if avg_loss > 0 else (99.0 if avg_win > 0 else 0.0)
+    recovery_factor = (net_pnl / max_dd) if max_dd > 0 else (99.0 if net_pnl > 0 else 0.0)
+    win_rs_list = [t["realized_r"] for t in wins if t["realized_r"]]
+    loss_rs_list = [t["realized_r"] for t in losses if t["realized_r"]]
+    best_trade = max(trades_asc, key=lambda x: x["net_profit"]) if trades_asc else None
+    worst_trade = min(trades_asc, key=lambda x: x["net_profit"]) if trades_asc else None
+
+    def _trade_brief(t: Optional[dict]) -> Optional[dict]:
+        if not t:
+            return None
+        return {
+            "symbol": t["symbol"],
+            "strategy": t["strategy"],
+            "side": t["side"],
+            "net_profit": round(t["net_profit"], 2),
+            "realized_r": round(t["realized_r"], 2),
+            "exit_time": t["exit_time"],
+        }
+
+    daily_map: dict[str, dict] = {}
+    for t in trades_asc:
+        ep = int(t["exit_epoch"] or 0)
+        if ep <= 0:
+            continue
+        dkey = datetime.fromtimestamp(ep, tz=timezone.utc).strftime("%Y-%m-%d")
+        d = daily_map.setdefault(dkey, {"date": dkey, "trades": 0, "wins": 0, "net_pnl": 0.0, "total_r": 0.0})
+        d["trades"] += 1
+        d["net_pnl"] += t["net_profit"]
+        d["total_r"] += t["realized_r"]
+        if t["net_profit"] > 0:
+            d["wins"] += 1
+    daily_pnl = [
+        {**d, "net_pnl": round(d["net_pnl"], 2), "total_r": round(d["total_r"], 2)}
+        for d in sorted(daily_map.values(), key=lambda x: x["date"])
+    ]
+
+    # Realized-R distribution histogram (0.5R buckets, clamped to [-3R, +4R])
+    r_edges = [x / 2.0 for x in range(-6, 9)]  # -3.0 .. 4.0
+    r_hist = [{"lo": e, "hi": e + 0.5, "count": 0} for e in r_edges]
+    for t in trades_asc:
+        r = t["realized_r"]
+        idx = int(math.floor(r * 2.0)) + 6
+        idx = max(0, min(len(r_hist) - 1, idx))
+        r_hist[idx]["count"] += 1
+
+    month_map: dict[str, dict] = {}
+    for d in daily_pnl:
+        mk = d["date"][:7]
+        m_ = month_map.setdefault(mk, {"month": mk, "trades": 0, "wins": 0, "net_pnl": 0.0, "total_r": 0.0})
+        m_["trades"] += d["trades"]
+        m_["wins"] += d["wins"]
+        m_["net_pnl"] += d["net_pnl"]
+        m_["total_r"] += d["total_r"]
+    monthly = [
+        {**m_, "net_pnl": round(m_["net_pnl"], 2), "total_r": round(m_["total_r"], 2)}
+        for m_ in sorted(month_map.values(), key=lambda x: x["month"])
+    ]
+
     return {
         "kpis": {
             "total_trades": total,
+            "payoff_ratio": round(payoff_ratio, 2),
+            "recovery_factor": round(recovery_factor, 2),
+            "max_consec_wins": max_cw,
+            "avg_win_r": round(sum(win_rs_list) / len(win_rs_list), 2) if win_rs_list else None,
+            "avg_loss_r": round(sum(loss_rs_list) / len(loss_rs_list), 2) if loss_rs_list else None,
+            "best_trade": _trade_brief(best_trade),
+            "worst_trade": _trade_brief(worst_trade),
             "wins": len(wins),
             "losses": len(losses),
             "win_rate": round(win_rate, 1),
@@ -1236,6 +1310,9 @@ def compute_analytics(days: int = 365, magic: Optional[int] = None, symbol: Opti
         "skip_reasons": skip_rows,
         "management_stats": management_stats,
         "mfe_mae_points": mfe_mae_points,
+        "daily_pnl": daily_pnl,
+        "monthly": monthly,
+        "r_distribution": r_hist,
         "insights": insights,
     }
 

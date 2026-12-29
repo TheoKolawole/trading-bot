@@ -131,6 +131,91 @@ class TestDashboardWorkspaces(unittest.TestCase):
             bad = client.get("/api/overview?workspace=nope")
             self.assertEqual(bad.status_code, 404)
 
+            # Static revamped SPA assets & security headers
+            for path in (
+                "/",
+                "/static/styles.css",
+                "/static/boot.js",
+                "/static/charts.js",
+                "/static/core.js",
+                "/static/pages.js",
+                "/static/app.js",
+            ):
+                resp = client.get(path)
+                self.assertEqual(resp.status_code, 200, path)
+                self.assertIn("no-store", resp.headers.get("cache-control", ""))
+                self.assertIn("default-src 'self'", resp.headers.get("content-security-policy", ""))
+
+            # Seed trades and verify /api/trades + extended compute_analytics fields
+            now_ep = int(__import__("time").time())
+            with db.use_db(self.ict_db, "ict"):
+                db.upsert_history_trades(
+                    [
+                        {
+                            "position_id": 1001,
+                            "magic": 610200,
+                            "strategy": "ICT Forex Silver Bullet",
+                            "symbol": "EURUSDm",
+                            "side": "BUY",
+                            "volume": 0.10,
+                            "entry_price": 1.0800,
+                            "exit_price": 1.0840,
+                            "initial_sl": 1.0780,
+                            "entry_time": "2026-12-20T10:00:00Z",
+                            "exit_time": "2026-12-20T12:00:00Z",
+                            "entry_epoch": now_ep - 3600 * 48,
+                            "exit_epoch": now_ep - 3600 * 46,
+                            "duration_sec": 7200,
+                            "gross_profit": 200.0,
+                            "net_profit": 198.0,
+                            "realized_r": 2.0,
+                            "mfe_r": 2.4,
+                            "mae_r": 0.3,
+                            "exit_reason": "TP",
+                        },
+                        {
+                            "position_id": 1002,
+                            "magic": 620200,
+                            "strategy": "ICT Forex 2022 Mentorship",
+                            "symbol": "GBPUSDm",
+                            "side": "SELL",
+                            "volume": 0.10,
+                            "entry_price": 1.2700,
+                            "exit_price": 1.2720,
+                            "initial_sl": 1.2720,
+                            "entry_time": "2026-12-21T10:00:00Z",
+                            "exit_time": "2026-12-21T11:00:00Z",
+                            "entry_epoch": now_ep - 3600 * 24,
+                            "exit_epoch": now_ep - 3600 * 23,
+                            "duration_sec": 3600,
+                            "gross_profit": -100.0,
+                            "net_profit": -101.0,
+                            "realized_r": -1.0,
+                            "mfe_r": 0.4,
+                            "mae_r": 1.0,
+                            "exit_reason": "SL",
+                        },
+                    ]
+                )
+
+            tr_all = client.get("/api/trades?workspace=ict&days=30").json()
+            self.assertEqual(len(tr_all["trades"]), 2)
+            tr_eur = client.get("/api/trades?workspace=ict&days=30&symbol=EURUSDm").json()
+            self.assertEqual([t["position_id"] for t in tr_eur["trades"]], [1001])
+
+            an = client.get("/api/analytics?workspace=ict&days=30").json()["analytics"]
+            k = an["kpis"]
+            self.assertGreater(k["payoff_ratio"], 1.9)
+            self.assertGreater(k["recovery_factor"], 0.9)
+            self.assertEqual(k["max_consec_wins"], 1)
+            self.assertEqual(k["avg_win_r"], 2.0)
+            self.assertEqual(k["avg_loss_r"], -1.0)
+            self.assertEqual(k["best_trade"]["symbol"], "EURUSDm")
+            self.assertEqual(k["worst_trade"]["symbol"], "GBPUSDm")
+            self.assertEqual(len(an["daily_pnl"]), 2)
+            self.assertGreaterEqual(len(an["monthly"]), 1)
+            self.assertEqual(len(an["r_distribution"]), 15)
+
         for conn in list(db._CONNS.values()):
             conn.close()
         db._CONNS.clear()

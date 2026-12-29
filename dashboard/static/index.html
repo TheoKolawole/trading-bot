@@ -1,207 +1,308 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-density="comfortable">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0f17" />
-  <title>Trading Bot Command Center</title>
-  <link rel="stylesheet" href="static/styles.css?v=3" />
+  <meta name="theme-color" content="#090b10" />
+  <meta name="color-scheme" content="dark light" />
+  <title>Command Center · MT5 Trading Desk</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M9 22V13M16 24V8M23 20v-7' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script src="static/boot.js?v=5"></script>
+  <link rel="stylesheet" href="static/styles.css?v=5" />
 </head>
 <body>
-  <!-- LOGIN OVERLAY -->
+  <!-- SVG ICON SPRITE -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+      <symbol id="i-controls" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+      <symbol id="i-trade" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></symbol>
+      <symbol id="i-analytics" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></symbol>
+      <symbol id="i-journal" viewBox="0 0 24 24"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 0 4 22.5z"/><path d="M4 19.5V4.5M9 7h7M9 11h7"/></symbol>
+      <symbol id="i-logs" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15.5-6.2L3 8M3 3v5h5M3 12a9 9 0 0 0 15.5 6.2L21 16M21 21v-5h-5"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></symbol>
+      <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+      <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+      <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M7 15h10"/></symbol>
+      <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2l10 5-10 5L2 7zM2 17l10 5 10-5M2 12l10 5 10-5"/></symbol>
+      <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9z"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+      <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9.1 9.1 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2M1 1l22 22M14.1 14.1a3 3 0 1 1-4.2-4.2"/></symbol>
+      <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+      <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 17l6-6-6-6M12 19h8"/></symbol>
+    </defs>
+  </svg>
+
+  <a href="#main" class="skip-link">Skip to content</a>
+
+  <!-- ============================ LOGIN ============================ -->
   <div id="loginView" class="login-screen">
+    <div class="login-bg" aria-hidden="true"></div>
     <div class="login-card">
-      <div class="brand-row">
-        <div class="brand-dot"></div>
+      <div class="login-brand">
+        <div class="logo-mark"><svg viewBox="0 0 32 32" width="24" height="24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M9 22V13M16 24V8M23 20v-7"/></svg></div>
         <div>
-          <h1>Trading Command Center</h1>
-          <p class="muted">MT5 Multi-Strategy Portfolio &amp; Execution Desk</p>
+          <h1>Command Center</h1>
+          <p>MT5 institutional portfolio &amp; execution desk</p>
         </div>
       </div>
       <form id="loginForm" autocomplete="on">
-        <label>
+        <label class="field">
           <span>Username</span>
-          <input id="loginUser" type="text" required autocomplete="username" placeholder="admin" />
+          <input id="loginUser" type="text" required autocomplete="username" placeholder="admin" autocapitalize="off" spellcheck="false" />
         </label>
-        <label>
+        <label class="field">
           <span>Password</span>
-          <input id="loginPass" type="password" required autocomplete="current-password" placeholder="••••••••••••" />
+          <div class="input-affix">
+            <input id="loginPass" type="password" required autocomplete="current-password" placeholder="••••••••••••" />
+            <button type="button" id="togglePass" class="affix-btn" aria-label="Show password"><svg class="ic"><use href="#i-eye"/></svg></button>
+          </div>
+          <small id="capsHint" class="hint warn hidden">Caps Lock is on</small>
         </label>
-        <div id="loginError" class="alert-error hidden"></div>
-        <button id="loginBtn" type="submit" class="btn btn-primary btn-block">Sign In</button>
+        <div id="loginError" class="alert alert-error hidden" role="alert"></div>
+        <button id="loginBtn" type="submit" class="btn btn-primary btn-lg btn-block"><span class="btn-label">Sign in to desk</span><span class="spinner hidden"></span></button>
       </form>
-      <p class="login-foot muted">Protected by PBKDF2 Auth, HttpOnly Cookies &amp; Rate Limiting</p>
+      <p class="login-foot"><svg class="ic ic-sm"><use href="#i-shield"/></svg> PBKDF2 auth · HttpOnly cookies · rate limited</p>
     </div>
   </div>
 
-  <!-- MAIN APPLICATION SHELL -->
-  <div id="appShell" class="app-shell hidden">
-    <header class="topbar">
-      <div class="topbar-left">
-        <button id="sidebarToggleBtn" class="menu-toggle" type="button" aria-label="Open navigation menu" aria-expanded="false" aria-controls="mainNav">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-            <line x1="3" y1="6" x2="21" y2="6"></line>
-            <line x1="3" y1="12" x2="21" y2="12"></line>
-            <line x1="3" y1="18" x2="21" y2="18"></line>
-          </svg>
-        </button>
-        <div class="brand-dot pulse" id="bridgeDot"></div>
-        <div class="brand-title">
-          <strong>MT5 Command Center</strong>
-          <span id="accountMeta" class="muted mono">Connecting to MT5 bridge...</span>
-        </div>
-        <div id="workspacePills" class="ws-pills hidden" role="tablist" aria-label="Portfolio Workspace"></div>
-      </div>
-      <div class="topbar-right">
-        <span id="modeBadge" class="badge badge-demo">DEMO</span>
-        <span id="globalStatusBadge" class="badge badge-ok">ACTIVE</span>
-        <span id="bridgeBadge" class="badge badge-muted">BRIDGE: ...</span>
-        <button id="logoutBtn" class="btn btn-ghost btn-sm" title="Sign Out">Sign Out</button>
-      </div>
-    </header>
+  <!-- ============================== APP ============================= -->
+  <div id="appShell" class="app hidden">
+    <div id="sidebarBackdrop" class="sidebar-backdrop" aria-hidden="true"></div>
 
-    <div class="layout">
-      <div id="sidebarBackdrop" class="sidebar-backdrop hidden" aria-hidden="true"></div>
-      <nav class="sidebar" id="mainNav" aria-label="Main Navigation">
-        <div class="sidebar-mobile-head">
-          <div class="sidebar-mobile-brand">
-            <span class="brand-dot" id="sidebarDot"></span>
-            <div>
-              <strong>MT5 Command Center</strong>
-              <span id="sidebarAccountMeta" class="muted mono">Connecting...</span>
-            </div>
-          </div>
-          <button id="sidebarCloseBtn" class="sidebar-close" type="button" aria-label="Close navigation menu">&times;</button>
+    <!-- SIDEBAR -->
+    <aside class="sidebar" id="mainNav" aria-label="Main navigation">
+      <div class="sb-head">
+        <div class="logo-mark sm"><svg viewBox="0 0 32 32" width="18" height="18" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M9 22V13M16 24V8M23 20v-7"/></svg></div>
+        <div class="sb-brand">
+          <strong>Command Center</strong>
+          <span>MT5 Trading Desk</span>
         </div>
-        <button class="nav-item active" data-tab="overview">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
-          <span>Overview</span>
-        </button>
-        <button class="nav-item" data-tab="controls">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-          <span>EA Control</span>
-        </button>
-        <button class="nav-item" data-tab="trade">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline></svg>
-          <span>Trade Desk</span>
-        </button>
-        <button class="nav-item" data-tab="analytics">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-          <span>Analytics &amp; Learning</span>
-        </button>
-        <button class="nav-item" data-tab="logs">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
-          <span>Activity &amp; Audit</span>
-        </button>
+        <button id="sidebarCloseBtn" class="icon-btn sb-close" type="button" aria-label="Close menu"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+
+      <!-- WORKSPACE SWITCHER IN SIDEBAR -->
+      <div class="sb-ws-wrap hidden" id="sbWsWrap">
+        <div class="sb-section" style="padding-top:2px">Portfolio</div>
+        <div id="workspacePills" class="seg seg-ws" role="tablist" aria-label="Portfolio workspace"></div>
+      </div>
+
+      <nav class="sb-nav">
+        <div class="sb-section">Trading</div>
+        <button class="nav-item active" data-tab="overview" title="Overview"><svg class="ic"><use href="#i-overview"/></svg><span>Overview</span><kbd>1</kbd></button>
+        <button class="nav-item" data-tab="trade" title="Trade Desk"><svg class="ic"><use href="#i-trade"/></svg><span>Trade Desk</span><kbd>2</kbd><i class="nav-count hidden" id="navPosCount">0</i></button>
+        <button class="nav-item" data-tab="controls" title="Strategies"><svg class="ic"><use href="#i-controls"/></svg><span>Strategies</span><kbd>3</kbd></button>
+        <div class="sb-section">Insights</div>
+        <button class="nav-item" data-tab="analytics" title="Analytics"><svg class="ic"><use href="#i-analytics"/></svg><span>Analytics</span><kbd>4</kbd></button>
+        <button class="nav-item" data-tab="journal" title="Journal"><svg class="ic"><use href="#i-journal"/></svg><span>Journal</span><kbd>5</kbd></button>
+        <div class="sb-section">System</div>
+        <button class="nav-item" data-tab="logs" title="Logs &amp; Audit"><svg class="ic"><use href="#i-logs"/></svg><span>Logs &amp; Audit</span><kbd>6</kbd></button>
       </nav>
 
-      <main class="content">
-        <!-- Bridge Offline Notice -->
-        <div id="bridgeWarning" class="banner-warn hidden">
-          <div>
-            <strong>MT5 Bridge Offline</strong> — Attach <code>Dashboard_Bridge_EA</code> (<code>bridge_default.set</code>) to any 1 open chart in MT5 with <strong>Algo Trading ON</strong> to enable live streaming, EA pause/start, and trade execution.
+      <div class="sb-foot">
+        <div class="sb-account" id="sbAccount">
+          <div class="sb-acc-top">
+            <span class="status-dot offline" id="sidebarDot"></span>
+            <strong id="sbAccLogin">Not connected</strong>
+            <span id="sbModeBadge" class="badge badge-demo">DEMO</span>
           </div>
+          <span id="sidebarAccountMeta" class="sb-acc-meta mono">Connecting to MT5 bridge…</span>
+        </div>
+        <div class="sb-actions">
+          <button id="sbCollapseBtn" class="icon-btn" type="button" title="Collapse sidebar ([)" aria-label="Collapse sidebar"><svg class="ic"><use href="#i-chev-left"/></svg></button>
+          <button id="helpBtn" class="icon-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts"><svg class="ic"><use href="#i-keyboard"/></svg></button>
+          <button id="logoutBtn" class="icon-btn" type="button" title="Sign out" aria-label="Sign out"><svg class="ic"><use href="#i-logout"/></svg></button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- MAIN COLUMN -->
+    <div class="main-col">
+      <header class="topbar">
+        <button id="sidebarToggleBtn" class="icon-btn menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mainNav"><svg class="ic"><use href="#i-menu"/></svg></button>
+        <div class="tb-title">
+          <h1 id="pageTitle">Overview</h1>
+          <span id="accountMeta" class="tb-sub mono">Connecting to MT5 bridge…</span>
         </div>
 
-        <!-- TAB 1: OVERVIEW -->
-        <section id="tab-overview" class="tab-panel active">
-          <div class="section-head">
-            <h2>Portfolio Overview</h2>
-            <div class="toolbar">
-              <select id="overviewDays" class="select-sm">
-                <option value="7">Last 7 Days</option>
-                <option value="30">Last 30 Days</option>
-                <option value="90" selected>Last 90 Days</option>
-                <option value="365">Last 1 Year</option>
-              </select>
-              <button id="refreshOverviewBtn" class="btn btn-ghost btn-sm">Refresh</button>
+        <button id="cmdkBtn" class="cmdk-trigger" type="button" aria-label="Open command palette">
+          <svg class="ic"><use href="#i-search"/></svg>
+          <span>Search commands, pages, symbols…</span>
+          <kbd>Ctrl K</kbd>
+        </button>
+
+        <div class="tb-right">
+          <div class="sessions" id="sessions" title="FX trading sessions (UTC)"></div>
+          <div class="clock mono" id="clockUtc" title="UTC clock">--:--:--</div>
+          <div class="status-cluster">
+            <span id="connPill" class="conn-pill offline" title="Bridge connection"><i></i><span>CONNECTING</span></span>
+            <span id="modeBadge" class="badge badge-demo hide-sm">DEMO</span>
+            <span id="globalStatusBadge" class="badge badge-ok hide-sm">RUNNING</span>
+          </div>
+          <div class="tb-div hide-sm"></div>
+          <button id="themeBtn" class="icon-btn" type="button" title="Toggle theme (T)" aria-label="Toggle theme"><svg class="ic"><use href="#i-sun"/></svg></button>
+          <button id="densityBtn" class="icon-btn hide-sm" type="button" title="Toggle compact density" aria-label="Toggle density"><svg class="ic"><use href="#i-layers"/></svg></button>
+          <button id="refreshAllBtn" class="icon-btn" type="button" title="Refresh data (R)" aria-label="Refresh"><svg class="ic"><use href="#i-refresh"/></svg></button>
+        </div>
+      </header>
+
+      <!-- MOBILE WORKSPACE SWITCHER BAR -->
+      <div id="mobileWsBar" class="mobile-ws-bar hidden">
+        <div id="mobileWorkspacePills" class="seg seg-ws" role="tablist" aria-label="Portfolio workspace"></div>
+      </div>
+
+      <!-- LIVE MARKET RIBBON -->
+      <div class="ticker" id="tickerWrap" aria-label="Live quotes">
+        <div class="ticker-track" id="tickerStrip"><span class="ticker-empty">Waiting for live quotes from MT5…</span></div>
+      </div>
+
+      <main id="main" class="content">
+        <div id="bridgeWarning" class="banner banner-warn hidden" role="alert">
+          <svg class="ic"><use href="#i-alert"/></svg>
+          <div><strong>MT5 bridge offline.</strong> Attach <code>Dashboard_Bridge_EA</code> (<code>bridge_default.set</code>) to one open chart with <strong>Algo Trading ON</strong> to enable live streaming, EA pause/start and trade execution.</div>
+        </div>
+        <div id="pausedBanner" class="banner banner-amber hidden" role="status">
+          <svg class="ic"><use href="#i-pause"/></svg>
+          <div><strong>All EAs are paused.</strong> New entries are blocked; open trades keep being managed (BE, trailing, partials, EOD flatten).</div>
+          <button id="bannerResumeBtn" class="btn btn-success btn-sm">Resume all</button>
+        </div>
+
+        <!-- ============ TAB: OVERVIEW ============ -->
+        <section id="tab-overview" class="tab-panel active" aria-labelledby="pageTitle">
+          <!-- PORTFOLIO COMMAND HERO -->
+          <div class="card portfolio-hero">
+            <div class="ph-left">
+              <div class="kpi-label">Account Equity <span id="kpiCurrency" class="muted"></span></div>
+              <div class="ph-val-row">
+                <div class="hero-val tnum" id="kpiEquity">--</div>
+                <span id="kpiEquityDelta" class="delta tnum">--</span>
+              </div>
+              <div class="ph-meta tnum">
+                <span>Balance <b id="kpiBalance">--</b></span>
+                <i class="dot-sep"></i>
+                <span id="kpiLeverage">1:--</span>
+                <i class="dot-sep"></i>
+                <span id="kpiFreeMarginTop">Free --</span>
+              </div>
+            </div>
+            <div class="ph-spark" id="heroSpark"></div>
+            <div class="ph-actions">
+              <button type="button" class="btn btn-primary btn-sm" data-goto="trade"><svg class="ic ic-sm"><use href="#i-trade"/></svg>New trade</button>
+              <button type="button" class="btn btn-ghost btn-sm" id="heroPauseToggle"><svg class="ic ic-sm"><use href="#i-pause"/></svg><span>Pause EAs</span></button>
             </div>
           </div>
 
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <span class="kpi-label">Balance</span>
-              <strong class="kpi-val mono" id="kpiBalance">--</strong>
-              <span class="kpi-sub mono" id="kpiEquity">Equity: --</span>
+          <!-- 4-CARD SYMMETRIC KPI STRIP -->
+          <div class="kpi-strip-4">
+            <div class="card stat-tile">
+              <div class="kpi-label">Floating P&amp;L</div>
+              <div class="stat-val tnum" id="kpiFloating">--</div>
+              <div class="stat-sub tnum" id="kpiFloatPct">-- of equity</div>
             </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Floating P&amp;L</span>
-              <strong class="kpi-val mono" id="kpiFloating">--</strong>
-              <span class="kpi-sub mono" id="kpiMargin">Free Margin: --</span>
+            <div class="card stat-tile">
+              <div class="kpi-label">Today (Realized)</div>
+              <div class="stat-val tnum" id="kpiToday">--</div>
+              <div class="stat-sub tnum" id="kpiTodaySub">-- trades today</div>
             </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Closed Net P&amp;L</span>
-              <strong class="kpi-val mono" id="kpiNetPnl">--</strong>
-              <span class="kpi-sub mono" id="kpiTotalR">Total R: --</span>
+            <div class="card stat-tile">
+              <div class="kpi-label">Margin Level</div>
+              <div class="stat-val tnum" id="kpiMarginLevel">--</div>
+              <div class="meter" aria-hidden="true"><i id="kpiMarginBar"></i></div>
+              <div class="stat-sub tnum" id="kpiFreeMargin">Free --</div>
             </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Win Rate / PF</span>
-              <strong class="kpi-val mono" id="kpiWinRate">--</strong>
-              <span class="kpi-sub mono" id="kpiPF">Profit Factor: --</span>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Expectancy / Max DD</span>
-              <strong class="kpi-val mono" id="kpiExp">--</strong>
-              <span class="kpi-sub mono" id="kpiMaxDD">Max DD: --</span>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Avg MFE / MAE</span>
-              <strong class="kpi-val mono" id="kpiMfeMae">--</strong>
-              <span class="kpi-sub mono" id="kpiSlip">Avg Slip: --</span>
+            <div class="card stat-tile">
+              <div class="kpi-label">Open Exposure</div>
+              <div class="stat-val tnum" id="kpiOpenCount">0 pos</div>
+              <div class="stat-sub tnum" id="kpiExposure">Net -- lots</div>
             </div>
           </div>
 
-          <div class="grid-2">
+          <div class="grid-main">
             <div class="card">
               <div class="card-head">
-                <h3>Equity &amp; Closed P&amp;L Curve</h3>
-                <span class="muted mono" id="curveSubtitle">Cumulative realized P&amp;L</span>
+                <div>
+                  <div class="chart-title-row">
+                    <h3>Performance curve</h3>
+                    <span class="chart-headline tnum" id="curveHeadline"></span>
+                  </div>
+                  <span class="muted mono sm" id="curveSubtitle">Cumulative realized P&amp;L</span>
+                </div>
+                <div class="head-tools">
+                  <div class="seg seg-sm" id="eqModeSeg" role="tablist" aria-label="Curve type">
+                    <button class="seg-btn active" data-mode="equity" type="button">Equity</button>
+                    <button class="seg-btn" data-mode="pnl" type="button">Closed P&amp;L</button>
+                    <button class="seg-btn" data-mode="dd" type="button">Drawdown</button>
+                  </div>
+                  <div class="seg seg-sm" id="rangeSeg" role="tablist" aria-label="Date range">
+                    <button class="seg-btn" data-days="7" type="button">7D</button>
+                    <button class="seg-btn" data-days="30" type="button">30D</button>
+                    <button class="seg-btn active" data-days="90" type="button">90D</button>
+                    <button class="seg-btn" data-days="365" type="button">1Y</button>
+                  </div>
+                </div>
               </div>
-              <div class="chart-wrap">
-                <canvas id="equityChart"></canvas>
-              </div>
+              <div class="chart-wrap chart-lg"><canvas id="equityChart"></canvas></div>
             </div>
-            <div class="card">
-              <div class="card-head">
-                <h3>Strategy Scoreboard</h3>
-                <span class="muted">Realized P&amp;L by Magic Number</span>
+
+            <div class="card perf-card">
+              <div class="card-head"><h3>Performance</h3><span class="muted sm" id="perfRange">90 days</span></div>
+              <div class="perf-top">
+                <div class="ring" id="winRing" style="--p:0"><div class="ring-inner"><strong class="tnum" id="wrVal">--</strong><span>Win rate</span></div></div>
+                <div class="perf-net">
+                  <div class="kpi-label">Net P&amp;L</div>
+                  <div class="stat-val tnum" id="kpiNetPnl">--</div>
+                  <div class="stat-sub tnum" id="kpiTotalR">-- R · -- trades</div>
+                  <div class="stat-sub tnum" id="kpiWL">-- W / -- L</div>
+                </div>
               </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Strategy</th>
-                      <th class="num">Trades</th>
-                      <th class="num">WR</th>
-                      <th class="num">PF</th>
-                      <th class="num">Net P&amp;L</th>
-                    </tr>
-                  </thead>
-                  <tbody id="strategyScoreBody"></tbody>
-                </table>
+              <div class="mini-grid">
+                <div><span>Profit factor</span><b class="tnum" id="pfVal">--</b></div>
+                <div><span>Expectancy</span><b class="tnum" id="expVal">--</b></div>
+                <div><span>Payoff</span><b class="tnum" id="payoffVal">--</b></div>
+                <div><span>Sharpe</span><b class="tnum" id="sharpeVal">--</b></div>
+                <div><span>Max drawdown</span><b class="tnum neg" id="ddVal">--</b></div>
+                <div><span>Recovery</span><b class="tnum" id="recoveryVal">--</b></div>
+                <div><span>Avg MFE / MAE</span><b class="tnum" id="mfeMaeVal">--</b></div>
+                <div><span>Avg hold</span><b class="tnum" id="holdVal">--</b></div>
               </div>
             </div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h3>Open Positions (<span id="openPosCount">0</span>)</h3>
-              <span class="muted">Live R, MFE/MAE excursion &amp; quick trade actions</span>
+              <div><h3>Open positions <span class="count-pill" id="openPosCount">0</span></h3><span class="muted sm">Live R, MFE/MAE excursion &amp; quick execution actions</span></div>
+              <div class="head-tools">
+                <span class="muted tnum sm" id="posTotals"></span>
+              </div>
             </div>
             <div class="table-wrap">
-              <table class="data-table">
+              <table class="table table-pos" id="posTable">
                 <thead>
                   <tr>
-                    <th>Ticket</th>
-                    <th>Strategy</th>
-                    <th>Symbol</th>
-                    <th>Side</th>
-                    <th class="num">Lots</th>
-                    <th class="num">Open / Cur</th>
+                    <th data-sort="ticket">Ticket</th>
+                    <th data-sort="strategy">Strategy</th>
+                    <th data-sort="symbol">Symbol</th>
+                    <th data-sort="side">Side</th>
+                    <th class="num" data-sort="volume">Lots</th>
+                    <th class="num">Price / Entry</th>
                     <th class="num">SL / TP</th>
-                    <th class="num">R (MFE/MAE)</th>
-                    <th class="num">P&amp;L</th>
-                    <th>Actions</th>
+                    <th data-sort="current_r" class="num">R · MFE/MAE</th>
+                    <th class="num" data-sort="age">Age</th>
+                    <th class="num" data-sort="profit">P&amp;L</th>
+                    <th class="actions-col">Actions</th>
                   </tr>
                 </thead>
                 <tbody id="openPosBody"></tbody>
@@ -211,43 +312,52 @@
 
           <div class="grid-2">
             <div class="card">
-              <div class="card-head">
-                <h3>Pending Orders (<span id="pendingOrdCount">0</span>)</h3>
-              </div>
+              <div class="card-head"><div><h3>Exposure by symbol</h3><span class="muted sm">Net lots &amp; floating P&amp;L</span></div></div>
+              <div id="exposureList" class="exposure-list"></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>Strategy scoreboard</h3><span class="muted sm">Realized P&amp;L by magic number · click to inspect</span></div></div>
               <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Ticket</th>
-                      <th>Strategy</th>
-                      <th>Symbol</th>
-                      <th>Type</th>
-                      <th class="num">Price</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
+                <table class="table clickable">
+                  <thead><tr><th>Strategy</th><th class="num">Trades</th><th class="num">WR</th><th class="num">PF</th><th class="num">Net P&amp;L</th></tr></thead>
+                  <tbody id="strategyScoreBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head"><div><h3>Daily P&amp;L</h3><span class="muted sm">Realized per UTC day</span></div></div>
+              <div class="chart-wrap"><canvas id="dailyChart"></canvas></div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>Activity calendar</h3><span class="muted sm">Daily realized P&amp;L heatmap</span></div></div>
+              <div id="calendarHeat" class="cal-wrap"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head"><h3>Pending orders <span class="count-pill" id="pendingOrdCount">0</span></h3></div>
+              <div class="table-wrap">
+                <table class="table">
+                  <thead><tr><th>Ticket</th><th>Strategy</th><th>Symbol</th><th>Type</th><th class="num">Price</th><th class="actions-col">Action</th></tr></thead>
                   <tbody id="pendingOrdBody"></tbody>
                 </table>
               </div>
             </div>
-
             <div class="card">
               <div class="card-head">
-                <h3>Recent Closed Trades</h3>
-                <a id="overviewExportCsvBtn" class="btn btn-ghost btn-sm" href="api/trades/export.csv">Export CSV</a>
+                <h3>Recent closed trades</h3>
+                <div class="head-tools">
+                  <button type="button" class="btn btn-ghost btn-sm" data-goto="journal">View all</button>
+                  <a id="overviewExportCsvBtn" class="btn btn-ghost btn-sm" href="api/trades/export.csv"><svg class="ic ic-sm"><use href="#i-download"/></svg>CSV</a>
+                </div>
               </div>
               <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Exit</th>
-                      <th>Strategy</th>
-                      <th>Sym</th>
-                      <th class="num">R</th>
-                      <th class="num">MFE/MAE</th>
-                      <th class="num">Net P&amp;L</th>
-                    </tr>
-                  </thead>
+                <table class="table clickable">
+                  <thead><tr><th>Exit</th><th>Strategy</th><th>Sym</th><th class="num">R</th><th class="num">MFE/MAE</th><th class="num">Net P&amp;L</th></tr></thead>
                   <tbody id="recentTradesBody"></tbody>
                 </table>
               </div>
@@ -255,374 +365,362 @@
           </div>
         </section>
 
-        <!-- TAB 2: EA CONTROL CENTER -->
+        <!-- ============ TAB: STRATEGIES ============ -->
         <section id="tab-controls" class="tab-panel">
-          <div class="section-head">
-            <h2>EA Control Center (All 9 Expert Advisors)</h2>
-            <div class="toolbar">
-              <button id="pauseAllBtn" class="btn btn-warn">Pause All EAs</button>
-              <button id="resumeAllBtn" class="btn btn-success">Resume All EAs</button>
+          <div class="page-head">
+            <div>
+              <h2>Strategy control</h2>
+              <p class="muted">Pausing an EA blocks new entries immediately (persisted across MT5 restarts) while open trades keep Break-Even, Trailing, Partial TP and EOD Flatten management.</p>
+            </div>
+            <div class="head-tools">
+              <button id="pauseAllBtn" class="btn btn-warn"><svg class="ic ic-sm"><use href="#i-pause"/></svg>Pause all</button>
+              <button id="resumeAllBtn" class="btn btn-success"><svg class="ic ic-sm"><use href="#i-play"/></svg>Resume all</button>
             </div>
           </div>
-          <p class="muted mb-16">
-            Pausing an EA blocks all new entries immediately (and persists across MT5 restarts) while safely continuing Break-Even, Trailing, Partial TP, and EOD Flatten management on already-open trades.
-          </p>
+          <div class="summary-strip" id="eaSummary"></div>
+          <div class="toolbar-row">
+            <div class="seg seg-sm" id="eaFilterSeg" role="tablist" aria-label="Filter strategies">
+              <button class="seg-btn active" data-f="all" type="button">All</button>
+              <button class="seg-btn" data-f="live" type="button">Live</button>
+              <button class="seg-btn" data-f="paused" type="button">Paused</button>
+              <button class="seg-btn" data-f="standby" type="button">Standby</button>
+              <button class="seg-btn" data-f="open" type="button">With positions</button>
+            </div>
+            <div class="search-box"><svg class="ic"><use href="#i-search"/></svg><input id="eaSearch" type="search" placeholder="Filter strategies…" autocomplete="off" /></div>
+          </div>
           <div id="eaCardsGrid" class="ea-grid"></div>
         </section>
 
-        <!-- TAB 3: TRADE EXECUTION DESK -->
+        <!-- ============ TAB: TRADE DESK ============ -->
         <section id="tab-trade" class="tab-panel">
-          <div class="section-head">
-            <h2>Manual Trade Execution Desk</h2>
+          <div class="page-head">
+            <div>
+              <h2>Trade desk</h2>
+              <p class="muted">Manual execution via the Dashboard Bridge (Magic 900001) with live tick preview and server-side risk caps.</p>
+            </div>
             <span id="tradeDeskGuardBadge" class="badge badge-demo">DEMO GUARD ACTIVE</span>
           </div>
 
-          <div class="grid-2">
-            <div class="card">
+          <div class="desk-grid">
+            <div class="card ticket-card">
               <div class="card-head">
-                <h3>Order Ticket (Magic 900001)</h3>
-                <span id="selectedQuoteBadge" class="mono muted">-- / --</span>
+                <h3>Order ticket</h3>
+                <span id="selectedQuoteBadge" class="muted mono sm">-- / --</span>
               </div>
-              <form id="tradeForm" class="trade-form">
-                <div class="form-row">
-                  <label>
-                    <span>Symbol</span>
-                    <select id="tdSymbol"></select>
-                  </label>
-                  <label>
-                    <span>Order Type</span>
-                    <select id="tdOrderType">
-                      <option value="MARKET">Market Execution</option>
-                      <option value="BUY_LIMIT">Buy Limit</option>
-                      <option value="SELL_LIMIT">Sell Limit</option>
-                      <option value="BUY_STOP">Buy Stop</option>
-                      <option value="SELL_STOP">Sell Stop</option>
-                    </select>
-                  </label>
-                </div>
-
-                <div class="side-toggle">
-                  <button type="button" id="sideBuyBtn" class="side-btn buy active">BUY</button>
-                  <button type="button" id="sideSellBtn" class="side-btn sell">SELL</button>
-                </div>
-
-                <div class="form-row">
-                  <label>
-                    <span>Sizing Mode</span>
-                    <select id="tdLotMode">
-                      <option value="RISK_PCT" selected>Auto Risk % of Equity</option>
-                      <option value="FIXED">Fixed Lots</option>
-                    </select>
-                  </label>
-                  <label id="tdRiskWrap">
-                    <span>Risk % (Max 2.0%)</span>
-                    <input id="tdRiskPct" type="number" step="0.05" min="0.05" max="2.0" value="0.50" />
-                  </label>
-                  <label id="tdLotsWrap" class="hidden">
-                    <span>Lot Size</span>
-                    <input id="tdLots" type="number" step="0.01" min="0.01" max="2.0" value="0.05" />
-                  </label>
-                </div>
-
-                <div id="tdEntryWrap" class="form-row hidden">
-                  <label>
-                    <span>Pending Entry Price</span>
-                    <input id="tdEntryPrice" type="number" step="0.00001" placeholder="Required for Limit/Stop" />
-                  </label>
-                </div>
-
-                <div class="form-row">
-                  <label>
-                    <span>Stop Loss (Pips / Handles)</span>
-                    <input id="tdSlPips" type="number" step="0.5" min="0" value="15" />
-                  </label>
-                  <label>
-                    <span>Or Exact SL Price</span>
-                    <input id="tdSlPrice" type="number" step="0.00001" placeholder="Optional override" />
-                  </label>
-                </div>
-
-                <div class="form-row">
-                  <label>
-                    <span>Take Profit (R:R Multiple)</span>
-                    <input id="tdTpRR" type="number" step="0.1" min="0" value="2.2" />
-                  </label>
-                  <label>
-                    <span>Or Exact TP Price</span>
-                    <input id="tdTpPrice" type="number" step="0.00001" placeholder="Optional override" />
-                  </label>
-                </div>
-
-                <label>
-                  <span>Trade Tag / Note</span>
-                  <input id="tdComment" type="text" maxlength="28" value="Dash_Manual" />
+              <form id="tradeForm" class="trade-form" autocomplete="off">
+                <label class="field">
+                  <span>Symbol</span>
+                  <select id="tdSymbol"></select>
                 </label>
 
-                <div class="calc-preview mono" id="tradeCalcPreview">
-                  Est. Risk: -- | SL/TP Preview: --
+                <div class="price-buttons">
+                  <button type="button" id="sideSellBtn" class="px-btn sell"><span>SELL · BID</span><div class="fx-px mono" id="tdSellPrice">--</div></button>
+                  <div class="px-spread mono" id="tdSpread">--</div>
+                  <button type="button" id="sideBuyBtn" class="px-btn buy active"><span>BUY · ASK</span><div class="fx-px mono" id="tdBuyPrice">--</div></button>
                 </div>
 
-                <button type="submit" id="submitTradeBtn" class="btn btn-primary btn-block">Review &amp; Execute Trade</button>
+                <div class="seg seg-block" id="tdOrderTypeSeg" role="tablist" aria-label="Order type">
+                  <button type="button" class="seg-btn active" data-ot="MARKET">Market</button>
+                  <button type="button" class="seg-btn" data-ot="LIMIT">Limit</button>
+                  <button type="button" class="seg-btn" data-ot="STOP">Stop</button>
+                </div>
+                <select id="tdOrderType" class="hidden" tabindex="-1" aria-hidden="true">
+                  <option value="MARKET">Market</option><option value="BUY_LIMIT">Buy Limit</option><option value="SELL_LIMIT">Sell Limit</option><option value="BUY_STOP">Buy Stop</option><option value="SELL_STOP">Sell Stop</option>
+                </select>
+
+                <div id="tdEntryWrap" class="hidden">
+                  <label class="field"><span>Pending entry price</span><input id="tdEntryPrice" type="number" step="any" placeholder="Required for Limit / Stop" /></label>
+                </div>
+
+                <div class="form-row">
+                  <label class="field">
+                    <span>Sizing mode</span>
+                    <select id="tdLotMode">
+                      <option value="RISK_PCT" selected>Auto — risk % of equity</option>
+                      <option value="FIXED">Fixed lots</option>
+                    </select>
+                  </label>
+                  <label class="field" id="tdRiskWrap">
+                    <span>Risk % <em>(max 2.0)</em></span>
+                    <input id="tdRiskPct" type="number" step="0.05" min="0.05" max="2.0" value="0.50" inputmode="decimal" />
+                  </label>
+                  <label class="field hidden" id="tdLotsWrap">
+                    <span>Lot size</span>
+                    <input id="tdLots" type="number" step="0.01" min="0.01" max="2.0" value="0.05" inputmode="decimal" />
+                  </label>
+                </div>
+                <div class="chips" id="riskChips">
+                  <button type="button" class="chip" data-risk="0.25">0.25%</button>
+                  <button type="button" class="chip" data-risk="0.5">0.5%</button>
+                  <button type="button" class="chip" data-risk="1">1%</button>
+                  <button type="button" class="chip" data-risk="2">2%</button>
+                </div>
+
+                <div class="form-row">
+                  <label class="field"><span>Stop loss <em>(pips / handles)</em></span><input id="tdSlPips" type="number" step="0.5" min="0" value="15" inputmode="decimal" /></label>
+                  <label class="field"><span>…or exact SL price</span><input id="tdSlPrice" type="number" step="any" placeholder="Optional override" /></label>
+                </div>
+                <div class="form-row">
+                  <label class="field"><span>Take profit <em>(R multiple)</em></span><input id="tdTpRR" type="number" step="0.1" min="0" value="2.2" inputmode="decimal" /></label>
+                  <label class="field"><span>…or exact TP price</span><input id="tdTpPrice" type="number" step="any" placeholder="Optional override" /></label>
+                </div>
+                <div class="chips" id="rrChips">
+                  <button type="button" class="chip" data-rr="1.5">1.5R</button>
+                  <button type="button" class="chip" data-rr="2">2R</button>
+                  <button type="button" class="chip" data-rr="2.2">2.2R</button>
+                  <button type="button" class="chip" data-rr="3">3R</button>
+                </div>
+
+                <label class="field"><span>Trade tag / note</span><input id="tdComment" type="text" maxlength="28" value="Dash_Manual" /></label>
+
+                <div class="calc-grid" id="tradeCalcPreview">
+                  <div><span>Est. risk / reward</span><b class="tnum" id="calcRisk">--</b></div>
+                  <div><span>Reward : risk</span><b class="tnum" id="calcRR">--</b></div>
+                  <div><span>Stop loss</span><b class="mono" id="calcSL">--</b></div>
+                  <div><span>Take profit</span><b class="mono" id="calcTP">--</b></div>
+                </div>
+                <div class="ticket-ruler" id="ticketRuler" aria-hidden="true">
+                  <div class="tr-labels mono"><span class="neg" id="trSlLbl">SL</span><span id="trEnLbl">Entry</span><span class="pos" id="trTpLbl">TP</span></div>
+                  <div class="tr-track"><i class="tr-loss" id="trLossBar"></i><i class="tr-gain" id="trGainBar"></i></div>
+                </div>
+
+                <button type="submit" id="submitTradeBtn" class="btn btn-primary btn-lg btn-block">Review &amp; execute</button>
               </form>
             </div>
 
             <div class="stack">
+              <!-- LIVE STREAMING TICK CHART WITH PLANNED SL/TP LEVELS -->
               <div class="card">
                 <div class="card-head">
-                  <h3>Live Market Watch</h3>
-                  <span class="muted">Click any row to load ticket</span>
+                  <div>
+                    <div class="chart-title-row">
+                      <h3 id="tdChartSym">Live tick tape</h3>
+                      <span class="badge badge-ok" id="tdTickBadge">LIVE</span>
+                    </div>
+                    <span class="muted mono sm" id="tdChartSub">Streaming bid price with planned Entry / SL / TP preview</span>
+                  </div>
+                  <label class="switch sm" title="Scale chart to show planned SL & TP levels"><input type="checkbox" id="tdShowLevels" checked /><span class="switch-ui"></span><span class="switch-label">SL / TP lines</span></label>
+                </div>
+                <div class="chart-wrap chart-sm"><canvas id="tdTickChart"></canvas></div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div><h3>Market watch</h3><span class="muted sm">Click a row to load the order ticket &amp; tick tape</span></div>
+                  <div class="search-box sm"><svg class="ic"><use href="#i-search"/></svg><input id="quoteSearch" type="search" placeholder="Filter…" autocomplete="off" /></div>
                 </div>
                 <div class="table-wrap">
-                  <table class="data-table clickable">
-                    <thead>
-                      <tr>
-                        <th>Symbol</th>
-                        <th class="num">Bid</th>
-                        <th class="num">Ask</th>
-                        <th class="num">Spread</th>
-                      </tr>
-                    </thead>
+                  <table class="table clickable">
+                    <thead><tr><th>Symbol</th><th class="num">Bid</th><th class="num">Ask</th><th class="num">Spread</th></tr></thead>
                     <tbody id="quotesBody"></tbody>
                   </table>
                 </div>
               </div>
 
-              <div class="card card-danger">
-                <div class="card-head">
-                  <h3>Emergency Controls</h3>
+              <div class="card">
+                <div class="card-head"><h3>Open positions <span class="count-pill" id="tdPosCount">0</span></h3></div>
+                <div class="table-wrap">
+                  <table class="table">
+                    <thead><tr><th>Symbol</th><th>Side</th><th class="num">Lots</th><th class="num">R</th><th class="num">P&amp;L</th><th class="actions-col"></th></tr></thead>
+                    <tbody id="tdPosBody"></tbody>
+                  </table>
                 </div>
-                <p class="muted">
-                  Immediately closes ALL open positions and deletes ALL pending orders across the account (or a single Magic Number).
-                </p>
-                <div class="form-row mt-12">
-                  <input id="flattenConfirmInput" type="text" placeholder="Type FLATTEN to unlock" />
-                  <button id="flattenAllBtn" class="btn btn-danger">Flatten All</button>
+              </div>
+
+              <div class="card card-danger">
+                <div class="card-head"><h3><svg class="ic ic-sm"><use href="#i-alert"/></svg> Emergency controls</h3></div>
+                <p class="muted sm">Immediately closes <strong>all</strong> open positions and deletes <strong>all</strong> pending orders on the account.</p>
+                <div class="input-row mt-12">
+                  <input id="flattenConfirmInput" type="text" placeholder="Type FLATTEN to unlock" autocomplete="off" />
+                  <button id="flattenAllBtn" class="btn btn-danger" disabled>Flatten all</button>
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- TAB 4: ANALYTICS & ALGORITHM LEARNING -->
+        <!-- ============ TAB: ANALYTICS ============ -->
         <section id="tab-analytics" class="tab-panel">
-          <div class="section-head">
-            <h2>Analytics &amp; Algorithm Learning</h2>
-            <div class="toolbar">
-              <select id="anStrategyFilter" class="select-sm">
-                <option value="">All Strategies</option>
-              </select>
+          <div class="page-head">
+            <div><h2>Analytics &amp; learning</h2><p class="muted">Edge diagnostics from closed trades and structured EA telemetry.</p></div>
+            <div class="head-tools wrap">
+              <select id="anStrategyFilter" class="select-sm"><option value="">All strategies</option></select>
               <select id="anDaysFilter" class="select-sm">
-                <option value="30">30 Days</option>
-                <option value="90">90 Days</option>
-                <option value="365" selected>1 Year</option>
+                <option value="30">30 days</option><option value="90">90 days</option><option value="365" selected>1 year</option><option value="3650">All time</option>
               </select>
-              <a id="anExportCsvBtn" class="btn btn-ghost btn-sm" href="api/trades/export.csv">Export Trades CSV</a>
-              <a id="anExportJsonlBtn" class="btn btn-ghost btn-sm" href="api/dataset/export.jsonl">Export ML Dataset (JSONL)</a>
-              <a id="anExportLogsBtn" class="btn btn-ghost btn-sm" href="api/logs/export.json" target="_blank">Export Telemetry JSON</a>
+              <a id="anExportCsvBtn" class="btn btn-ghost btn-sm" href="api/trades/export.csv"><svg class="ic ic-sm"><use href="#i-download"/></svg>Trades CSV</a>
+              <a id="anExportJsonlBtn" class="btn btn-ghost btn-sm" href="api/dataset/export.jsonl"><svg class="ic ic-sm"><use href="#i-download"/></svg>ML dataset</a>
+              <a id="anExportLogsBtn" class="btn btn-ghost btn-sm" href="api/logs/export.json" target="_blank" rel="noopener"><svg class="ic ic-sm"><use href="#i-download"/></svg>Telemetry</a>
             </div>
           </div>
 
           <div id="insightsList" class="insights-grid"></div>
 
-          <div class="kpi-grid" id="anMgmtGrid">
-            <div class="kpi-card">
-              <span class="kpi-label">Winner Capture / Giveback</span>
-              <strong class="kpi-val mono" id="anCaptureVal">--</strong>
-              <span class="kpi-sub mono" id="anGivebackVal">Giveback: --</span>
+          <div class="kpi-row" id="anKpiRow"></div>
+
+          <div class="grid-main">
+            <div class="card">
+              <div class="card-head"><div><h3>Cumulative P&amp;L &amp; drawdown</h3><span class="muted sm">Closed trades, filtered</span></div></div>
+              <div class="chart-wrap chart-lg"><canvas id="anCurveChart"></canvas></div>
             </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Avg Time to MFE / MAE</span>
-              <strong class="kpi-val mono" id="anTimingVal">--</strong>
-              <span class="kpi-sub mono" id="anSpreadVal">Avg Spread: --</span>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Active Mgmt Actions</span>
-              <strong class="kpi-val mono" id="anMgmtCounts">--</strong>
-              <span class="kpi-sub mono" id="anExitCounts">Signal Exits: --</span>
-            </div>
-            <div class="kpi-card">
-              <span class="kpi-label">Guards &amp; Exec Errors</span>
-              <strong class="kpi-val mono" id="anErrorCounts">--</strong>
-              <span class="kpi-sub mono" id="anCancelCounts">Pending Canceled: --</span>
+            <div class="card">
+              <div class="card-head"><div><h3>R-multiple distribution</h3><span class="muted sm">Realized R per trade</span></div></div>
+              <div class="chart-wrap chart-lg"><canvas id="rDistChart"></canvas></div>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="card">
-              <div class="card-head">
-                <h3>Signal Funnel &amp; Filter Skip Diagnostics</h3>
-                <span class="muted">Why setups did or did not execute</span>
-              </div>
-              <div class="chart-wrap">
-                <canvas id="skipChart"></canvas>
-              </div>
+              <div class="card-head"><div><h3>Signal funnel &amp; skip diagnostics</h3><span class="muted sm">Why setups did or did not execute</span></div></div>
+              <div id="skipFunnel" class="funnel"></div>
             </div>
-
             <div class="card">
-              <div class="card-head">
-                <h3>MFE vs MAE Excursion (R-Multiple)</h3>
-                <span class="muted">Green = Winners | Red = Losers</span>
-              </div>
-              <div class="chart-wrap">
-                <canvas id="mfeMaeChart"></canvas>
-              </div>
+              <div class="card-head"><div><h3>MFE vs MAE excursion</h3><span class="muted sm"><i class="legend pos"></i>Winners <i class="legend neg"></i>Losers · dashed = 1R stop</span></div></div>
+              <div class="chart-wrap"><canvas id="mfeMaeChart"></canvas></div>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="card">
-              <div class="card-head">
-                <h3>Entry Hour Performance (UTC)</h3>
-                <span class="muted">Spot toxic vs profitable hours</span>
-              </div>
-              <div class="chart-wrap">
-                <canvas id="hourChart"></canvas>
-              </div>
+              <div class="card-head"><div><h3>Entry hour performance (UTC)</h3><span class="muted sm">Spot toxic vs profitable hours</span></div></div>
+              <div class="chart-wrap"><canvas id="hourChart"></canvas></div>
             </div>
-
             <div class="card">
-              <div class="card-head">
-                <h3>Symbol Breakdown</h3>
-                <span class="muted">Net P&amp;L &amp; Win Rate per instrument</span>
-              </div>
+              <div class="card-head"><div><h3>Weekday performance</h3><span class="muted sm">Net P&amp;L by entry weekday</span></div></div>
+              <div class="chart-wrap"><canvas id="weekdayChart"></canvas></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-head"><div><h3>Symbol breakdown</h3><span class="muted sm">Net P&amp;L &amp; win rate per instrument · click to view trades</span></div></div>
               <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Symbol</th>
-                      <th class="num">Trades</th>
-                      <th class="num">Win Rate</th>
-                      <th class="num">Total R</th>
-                      <th class="num">Net P&amp;L</th>
-                    </tr>
-                  </thead>
-                  <tbody id="symbolBreakBody"></tbody>
-                </table>
+                <table class="table clickable"><thead><tr><th>Symbol</th><th class="num">Trades</th><th class="num">Win rate</th><th class="num">Total R</th><th class="num">Net P&amp;L</th></tr></thead><tbody id="symbolBreakBody"></tbody></table>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head"><div><h3>Monthly summary</h3><span class="muted sm">Realized results by calendar month</span></div></div>
+              <div class="table-wrap">
+                <table class="table"><thead><tr><th>Month</th><th class="num">Trades</th><th class="num">Win rate</th><th class="num">Total R</th><th class="num">Net P&amp;L</th></tr></thead><tbody id="monthlyBody"></tbody></table>
               </div>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="card">
-              <div class="card-head">
-                <h3>Exit Reason &amp; Direction Attribution</h3>
-                <span class="muted">How trades are closing (TP, SL, EA Exit, Manual)</span>
-              </div>
+              <div class="card-head"><div><h3>Exit reason &amp; direction</h3><span class="muted sm">How trades are closing (TP, SL, EA exit, manual…)</span></div></div>
+              <div id="dirSplitBar" class="dir-split"></div>
               <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Exit / Side</th>
-                      <th class="num">Trades</th>
-                      <th class="num">WR</th>
-                      <th class="num">Avg R</th>
-                      <th class="num">Net P&amp;L</th>
-                    </tr>
-                  </thead>
-                  <tbody id="exitReasonBody"></tbody>
-                </table>
+                <table class="table"><thead><tr><th>Exit / side</th><th class="num">Trades</th><th class="num">WR</th><th class="num">Avg R</th><th class="num">Net P&amp;L</th></tr></thead><tbody id="exitReasonBody"></tbody></table>
               </div>
             </div>
-
             <div class="card">
-              <div class="card-head">
-                <h3>Feature &amp; Confluence Attribution</h3>
-                <span class="muted">Performance lift by OB, SMT, Sweep Pool &amp; Entry Mode</span>
-              </div>
+              <div class="card-head"><div><h3>Feature &amp; confluence attribution</h3><span class="muted sm">Performance lift by OB, SMT, sweep pool &amp; entry mode</span></div></div>
               <div class="table-wrap">
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Feature Tag</th>
-                      <th class="num">Trades</th>
-                      <th class="num">WR</th>
-                      <th class="num">Avg R</th>
-                      <th class="num">Net P&amp;L</th>
-                    </tr>
-                  </thead>
-                  <tbody id="featureAttrBody"></tbody>
-                </table>
+                <table class="table"><thead><tr><th>Feature tag</th><th class="num">Trades</th><th class="num">WR</th><th class="num">Avg R</th><th class="num">Net P&amp;L</th></tr></thead><tbody id="featureAttrBody"></tbody></table>
               </div>
             </div>
           </div>
         </section>
 
-        <!-- TAB 5: DETAILED ACTIVITY & AUDIT LOGS -->
-        <section id="tab-logs" class="tab-panel">
-          <div class="section-head">
-            <h2>Detailed Activity, MT5 Native &amp; Audit Logs</h2>
-            <div class="toolbar">
-              <select id="logMagicFilter" class="select-sm">
-                <option value="">All Strategies</option>
-              </select>
-              <select id="logLevelFilter" class="select-sm">
-                <option value="">All Severities</option>
-                <option value="ERROR">ERROR</option>
-                <option value="RISK">RISK</option>
-                <option value="WARN">WARN</option>
-                <option value="TRADE">TRADE</option>
-                <option value="MANAGE">MANAGE</option>
-                <option value="SIGNAL">SIGNAL</option>
-                <option value="INFO">INFO</option>
-              </select>
-              <select id="logEventFilter" class="select-sm">
-                <option value="">All Event Types</option>
-                <option value="TRADE_OPENED">TRADE_OPENED</option>
-                <option value="DEAL_FILLED">DEAL_FILLED</option>
-                <option value="TRADE_CLOSED">TRADE_CLOSED</option>
-                <option value="TRADE_PARTIAL_CLOSED">TRADE_PARTIAL_CLOSED</option>
-                <option value="TRADE_PARTIAL_TP">TRADE_PARTIAL_TP</option>
-                <option value="TRADE_BE_MOVED">TRADE_BE_MOVED</option>
-                <option value="TRADE_TRAIL_MOVED">TRADE_TRAIL_MOVED</option>
-                <option value="TRADE_SIGNAL_EXIT">TRADE_SIGNAL_EXIT</option>
-                <option value="EOD_FLATTEN">EOD_FLATTEN</option>
-                <option value="PENDING_CANCELED">PENDING_CANCELED</option>
-                <option value="PYRAMID_STOPS_SYNCED">PYRAMID_STOPS_SYNCED</option>
-                <option value="SETUP_ARMED">SETUP_ARMED</option>
-                <option value="SETUP_SKIPPED">SETUP_SKIPPED</option>
-                <option value="RISK_CIRCUIT_BREAKER">RISK_CIRCUIT_BREAKER</option>
-                <option value="ORDER_ERROR">ORDER_ERROR</option>
-                <option value="EA_STARTED">EA_STARTED</option>
-                <option value="EA_STOPPED">EA_STOPPED</option>
-                <option value="EA_PAUSED">EA_PAUSED</option>
-                <option value="EA_RESUMED">EA_RESUMED</option>
-                <option value="BRIDGE_STARTED">BRIDGE_STARTED</option>
-                <option value="BRIDGE_STOPPED">BRIDGE_STOPPED</option>
-              </select>
-              <select id="logDaysFilter" class="select-sm">
-                <option value="1">24 Hours</option>
-                <option value="7" selected>7 Days</option>
-                <option value="30">30 Days</option>
-                <option value="0">All Time</option>
-              </select>
-              <input id="logSearchInput" class="input-sm" type="text" placeholder="Search symbol, reason, ADX, sweep..." />
-              <button id="refreshLogsBtn" class="btn btn-ghost btn-sm">Refresh</button>
-              <a id="logsExportJsonBtn" class="btn btn-ghost btn-sm" href="api/logs/export.json" target="_blank">Export JSON</a>
+        <!-- ============ TAB: JOURNAL ============ -->
+        <section id="tab-journal" class="tab-panel">
+          <div class="page-head">
+            <div><h2>Trade journal</h2><p class="muted">Every closed position with excursion, slippage and exit attribution. Click a row to inspect.</p></div>
+            <div class="head-tools wrap">
+              <div class="seg seg-sm" id="jrDaysSeg" role="tablist" aria-label="Journal date range">
+                <button class="seg-btn" data-days="7" type="button">7D</button>
+                <button class="seg-btn" data-days="30" type="button">30D</button>
+                <button class="seg-btn active" data-days="90" type="button">90D</button>
+                <button class="seg-btn" data-days="365" type="button">1Y</button>
+                <button class="seg-btn" data-days="0" type="button">All</button>
+              </div>
+              <a id="jrExportBtn" class="btn btn-ghost btn-sm" href="api/trades/export.csv"><svg class="ic ic-sm"><use href="#i-download"/></svg>Export CSV</a>
             </div>
           </div>
-
-          <div id="telemetryHealthStrip" class="health-strip mono-sm muted">
-            Loading telemetry pipeline health...
+          <div class="filter-bar">
+            <div class="search-box grow"><svg class="ic"><use href="#i-search"/></svg><input id="jrSearch" type="search" placeholder="Search symbol, strategy, ticket, comment…" autocomplete="off" /></div>
+            <select id="jrStrategy" class="select-sm"><option value="">All strategies</option></select>
+            <select id="jrSymbol" class="select-sm"><option value="">All symbols</option></select>
+            <select id="jrSide" class="select-sm"><option value="">Buy &amp; sell</option><option value="BUY">Buy only</option><option value="SELL">Sell only</option></select>
+            <select id="jrResult" class="select-sm"><option value="">All results</option><option value="win">Winners</option><option value="loss">Losers</option><option value="be">Break-even</option></select>
+            <select id="jrDays" class="hidden" aria-hidden="true" tabindex="-1"><option value="7">7</option><option value="30">30</option><option value="90" selected>90</option><option value="365">365</option><option value="0">0</option></select>
+            <button id="jrClearBtn" class="btn btn-ghost btn-sm hidden" type="button">Reset filters</button>
           </div>
-
-          <div class="card">
-            <div class="card-head">
-              <h3>Structured EA Decision, Management &amp; Execution Telemetry</h3>
-              <span class="muted">Every setup, skip, fill slippage, BE/trail/partial move &amp; MFE/MAE exit (click JSON to inspect)</span>
-            </div>
+          <div class="summary-strip" id="jrSummary"></div>
+          <div class="card flush">
             <div class="table-wrap">
-              <table class="data-table mono-sm">
+              <table class="table table-journal" id="jrTable">
                 <thead>
                   <tr>
-                    <th>Time (UTC)</th>
-                    <th>Lvl</th>
-                    <th>Event</th>
-                    <th>EA</th>
-                    <th>Symbol</th>
-                    <th>Dir</th>
-                    <th>Reason &amp; Structured Telemetry</th>
+                    <th data-sort="exit_epoch">Closed</th>
+                    <th data-sort="strategy">Strategy</th>
+                    <th data-sort="symbol">Symbol</th>
+                    <th data-sort="side">Side</th>
+                    <th class="num" data-sort="volume">Lots</th>
+                    <th class="num">Entry → Exit</th>
+                    <th class="num" data-sort="realized_r">R</th>
+                    <th class="num" data-sort="mfe_r">MFE / MAE</th>
+                    <th class="num" data-sort="duration_sec">Held</th>
+                    <th data-sort="exit_reason">Exit</th>
+                    <th class="num" data-sort="net_profit">Net P&amp;L</th>
                   </tr>
                 </thead>
+                <tbody id="jrBody"></tbody>
+              </table>
+            </div>
+            <div class="pager" id="jrPager"></div>
+          </div>
+        </section>
+
+        <!-- ============ TAB: LOGS ============ -->
+        <section id="tab-logs" class="tab-panel">
+          <div class="page-head">
+            <div><h2>Activity, MT5 native &amp; audit logs</h2><p class="muted">Structured EA decision, management and execution telemetry.</p></div>
+            <div class="head-tools wrap">
+              <label class="switch" title="Refresh every 10 seconds"><input type="checkbox" id="logsAutoRefresh" /><span class="switch-ui"></span><span class="switch-label">Live tail</span></label>
+              <button id="refreshLogsBtn" class="btn btn-ghost btn-sm"><svg class="ic ic-sm"><use href="#i-refresh"/></svg>Refresh</button>
+              <a id="logsExportJsonBtn" class="btn btn-ghost btn-sm" href="api/logs/export.json" target="_blank" rel="noopener"><svg class="ic ic-sm"><use href="#i-download"/></svg>JSON</a>
+            </div>
+          </div>
+
+          <div id="telemetryHealthStrip" class="health-grid"></div>
+
+          <div class="filter-bar">
+            <select id="logMagicFilter" class="select-sm"><option value="">All strategies</option></select>
+            <div class="seg seg-sm" id="logLevelSeg" role="tablist" aria-label="Severity">
+              <button class="seg-btn active" data-lvl="" type="button">All</button>
+              <button class="seg-btn lvl-error" data-lvl="ERROR" type="button">Error</button>
+              <button class="seg-btn lvl-risk" data-lvl="RISK" type="button">Risk</button>
+              <button class="seg-btn lvl-warn" data-lvl="WARN" type="button">Warn</button>
+              <button class="seg-btn lvl-trade" data-lvl="TRADE" type="button">Trade</button>
+              <button class="seg-btn" data-lvl="MANAGE" type="button">Manage</button>
+              <button class="seg-btn" data-lvl="SIGNAL" type="button">Signal</button>
+              <button class="seg-btn" data-lvl="INFO" type="button">Info</button>
+            </div>
+            <select id="logEventFilter" class="select-sm">
+              <option value="">All event types</option>
+              <option value="TRADE_OPENED">TRADE_OPENED</option><option value="DEAL_FILLED">DEAL_FILLED</option><option value="TRADE_CLOSED">TRADE_CLOSED</option>
+              <option value="TRADE_PARTIAL_CLOSED">TRADE_PARTIAL_CLOSED</option><option value="TRADE_PARTIAL_TP">TRADE_PARTIAL_TP</option>
+              <option value="TRADE_BE_MOVED">TRADE_BE_MOVED</option><option value="TRADE_TRAIL_MOVED">TRADE_TRAIL_MOVED</option>
+              <option value="TRADE_SIGNAL_EXIT">TRADE_SIGNAL_EXIT</option><option value="EOD_FLATTEN">EOD_FLATTEN</option>
+              <option value="PENDING_CANCELED">PENDING_CANCELED</option><option value="PYRAMID_STOPS_SYNCED">PYRAMID_STOPS_SYNCED</option>
+              <option value="SETUP_ARMED">SETUP_ARMED</option><option value="SETUP_SKIPPED">SETUP_SKIPPED</option>
+              <option value="RISK_CIRCUIT_BREAKER">RISK_CIRCUIT_BREAKER</option><option value="ORDER_ERROR">ORDER_ERROR</option>
+              <option value="EA_STARTED">EA_STARTED</option><option value="EA_STOPPED">EA_STOPPED</option><option value="EA_PAUSED">EA_PAUSED</option><option value="EA_RESUMED">EA_RESUMED</option>
+              <option value="BRIDGE_STARTED">BRIDGE_STARTED</option><option value="BRIDGE_STOPPED">BRIDGE_STOPPED</option>
+            </select>
+            <select id="logDaysFilter" class="select-sm">
+              <option value="1">24 hours</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="0">All time</option>
+            </select>
+            <div class="search-box grow"><svg class="ic"><use href="#i-search"/></svg><input id="logSearchInput" type="search" placeholder="Search symbol, reason, ADX, sweep…" autocomplete="off" /></div>
+          </div>
+
+          <div class="card flush">
+            <div class="card-head pad"><div><h3>Structured telemetry <span class="count-pill" id="logCount">0</span></h3><span class="muted sm">Every setup, skip, fill, BE/trail/partial move &amp; MFE/MAE exit</span></div></div>
+            <div class="table-wrap tall">
+              <table class="table table-logs">
+                <thead><tr><th>Time (UTC)</th><th>Level</th><th>Event</th><th>EA</th><th>Symbol</th><th>Dir</th><th>Reason &amp; telemetry</th></tr></thead>
                 <tbody id="activityLogBody"></tbody>
               </table>
             </div>
@@ -630,37 +728,23 @@
 
           <div class="card">
             <div class="card-head">
-              <h3>Native MT5 Terminal &amp; MQL5 Experts Logs</h3>
-              <div class="toolbar">
-                <select id="mt5LogSource" class="select-sm">
-                  <option value="experts" selected>MQL5 Experts Logs</option>
-                  <option value="terminal">MT5 Terminal Journal</option>
-                </select>
+              <h3><svg class="ic ic-sm"><use href="#i-terminal"/></svg> Native MT5 terminal &amp; MQL5 experts logs</h3>
+              <div class="head-tools wrap">
+                <select id="mt5LogSource" class="select-sm"><option value="experts" selected>MQL5 experts</option><option value="terminal">MT5 terminal journal</option></select>
                 <select id="mt5LogFile" class="select-sm"></select>
-                <input id="mt5LogSearch" class="input-sm" type="text" placeholder="Filter raw log lines..." />
+                <input id="mt5LogSearch" class="input-sm" type="search" placeholder="Filter raw lines…" />
+                <button id="copyMt5LogsBtn" class="btn btn-ghost btn-sm" type="button" title="Copy log text"><svg class="ic ic-sm"><use href="#i-copy"/></svg>Copy</button>
                 <button id="refreshMt5LogsBtn" class="btn btn-ghost btn-sm">Reload</button>
               </div>
             </div>
-            <pre id="mt5LogOutput" class="raw-log-box mono-sm">Select Reload to inspect MT5 logs...</pre>
+            <pre id="mt5LogOutput" class="raw-log">Select Reload to inspect MT5 logs…</pre>
           </div>
 
-          <div class="card">
-            <div class="card-head">
-              <h3>Dashboard Security &amp; Control Audit Trail</h3>
-              <span class="muted">Every login, pause/start command &amp; manual execution</span>
-            </div>
+          <div class="card flush">
+            <div class="card-head pad"><div><h3>Security &amp; control audit trail</h3><span class="muted sm">Every login, pause/start command &amp; manual execution</span></div></div>
             <div class="table-wrap">
-              <table class="data-table mono-sm">
-                <thead>
-                  <tr>
-                    <th>Time (UTC)</th>
-                    <th>User</th>
-                    <th>IP</th>
-                    <th>Action</th>
-                    <th>Status</th>
-                    <th>Detail</th>
-                  </tr>
-                </thead>
+              <table class="table table-logs">
+                <thead><tr><th>Time (UTC)</th><th>User</th><th>IP</th><th>Action</th><th>Status</th><th>Detail</th></tr></thead>
                 <tbody id="auditLogBody"></tbody>
               </table>
             </div>
@@ -669,38 +753,24 @@
       </main>
     </div>
 
-    <!-- MOBILE BOTTOM NAVIGATION -->
-    <nav class="mobile-nav" id="mobileNav" aria-label="Quick Navigation">
-      <button class="mnav-item active" data-tab="overview">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
-        <span>Overview</span>
-      </button>
-      <button class="mnav-item" data-tab="controls">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
-        <span>EAs</span>
-      </button>
-      <button class="mnav-item" data-tab="trade">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"></polyline><polyline points="16 7 22 7 22 13"></polyline></svg>
-        <span>Trade</span>
-      </button>
-      <button class="mnav-item" data-tab="analytics">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-        <span>Learn</span>
-      </button>
-      <button class="mnav-item" data-tab="logs">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
-        <span>Logs</span>
-      </button>
+    <!-- MOBILE BOTTOM NAV -->
+    <nav class="mobile-nav" id="mobileNav" aria-label="Quick navigation">
+      <button class="mnav-item active" data-tab="overview"><svg class="ic"><use href="#i-overview"/></svg><span>Overview</span></button>
+      <button class="mnav-item" data-tab="trade"><svg class="ic"><use href="#i-trade"/></svg><span>Trade</span></button>
+      <button class="mnav-item" data-tab="controls"><svg class="ic"><use href="#i-controls"/></svg><span>EAs</span></button>
+      <button class="mnav-item" data-tab="analytics"><svg class="ic"><use href="#i-analytics"/></svg><span>Stats</span></button>
+      <button class="mnav-item" id="mnavMore" type="button"><svg class="ic"><use href="#i-more"/></svg><span>More</span></button>
     </nav>
   </div>
 
-  <!-- TOAST NOTIFICATION -->
-  <div id="toast" class="toast hidden"></div>
+  <!-- TOASTS -->
+  <div id="toastStack" class="toast-stack" aria-live="polite" aria-atomic="false"></div>
 
   <!-- CONFIRM MODAL -->
-  <div id="confirmModal" class="modal-backdrop hidden">
+  <div id="confirmModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal-card">
-      <h3 id="modalTitle">Confirm Action</h3>
+      <div class="modal-icon" id="modalIcon"><svg class="ic"><use href="#i-alert"/></svg></div>
+      <h3 id="modalTitle">Confirm action</h3>
       <p id="modalBody" class="muted"></p>
       <div class="modal-actions">
         <button id="modalCancelBtn" class="btn btn-ghost">Cancel</button>
@@ -709,6 +779,75 @@
     </div>
   </div>
 
-  <script src="static/app.js?v=3"></script>
+  <!-- MODIFY POSITION SL/TP MODAL -->
+  <div id="modifyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modTitle">
+    <div class="modal-card">
+      <div class="card-head">
+        <div>
+          <h3 id="modTitle">Modify position</h3>
+          <span id="modSub" class="muted mono sm"></span>
+        </div>
+        <button type="button" class="icon-btn" id="modCloseBtn" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+      </div>
+      <form id="modifyForm" autocomplete="off">
+        <div class="mod-meta mono" id="modMeta"></div>
+        <div class="form-row">
+          <label class="field">
+            <span>Stop loss price <em>(0 = remove)</em></span>
+            <input id="modSlInput" type="number" step="any" min="0" inputmode="decimal" />
+          </label>
+          <label class="field">
+            <span>Take profit price <em>(0 = remove)</em></span>
+            <input id="modTpInput" type="number" step="any" min="0" inputmode="decimal" />
+          </label>
+        </div>
+        <div class="chips" id="modQuickChips">
+          <button type="button" class="chip" data-mod-quick="be">SL → Break-even</button>
+          <button type="button" class="chip" data-mod-quick="tp2">TP → 2R</button>
+          <button type="button" class="chip" data-mod-quick="tp3">TP → 3R</button>
+          <button type="button" class="chip" data-mod-quick="clear-tp">Clear TP</button>
+        </div>
+        <div class="calc-grid" style="margin-bottom:0">
+          <div><span>New SL distance</span><b class="mono" id="modSlDist">--</b></div>
+          <div><span>New TP / R:R</span><b class="mono" id="modTpDist">--</b></div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="modCancelBtn" class="btn btn-ghost">Cancel</button>
+          <button type="submit" id="modSaveBtn" class="btn btn-primary">Save levels</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- COMMAND PALETTE -->
+  <div id="cmdkModal" class="modal-backdrop top hidden" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="palette">
+      <div class="palette-input"><svg class="ic"><use href="#i-search"/></svg><input id="cmdkInput" type="text" placeholder="Type a command, page or symbol…" autocomplete="off" spellcheck="false" /><kbd>Esc</kbd></div>
+      <div id="cmdkList" class="palette-list" role="listbox"></div>
+      <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> select</span><span><kbd>Esc</kbd> close</span></div>
+    </div>
+  </div>
+
+  <!-- SHORTCUTS HELP -->
+  <div id="helpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+    <div class="modal-card wide">
+      <div class="card-head"><h3>Keyboard shortcuts</h3><button class="icon-btn" id="helpCloseBtn" aria-label="Close"><svg class="ic"><use href="#i-x"/></svg></button></div>
+      <div class="shortcut-grid">
+        <div><span class="keys"><kbd>Ctrl</kbd><kbd>K</kbd></span><span>Command palette</span></div>
+        <div><span class="keys"><kbd>1</kbd>–<kbd>6</kbd></span><span>Switch page</span></div>
+        <div><span class="keys"><kbd>R</kbd></span><span>Refresh current page</span></div>
+        <div><span class="keys"><kbd>T</kbd></span><span>Toggle theme</span></div>
+        <div><span class="keys"><kbd>[</kbd></span><span>Collapse sidebar</span></div>
+        <div><span class="keys"><kbd>/</kbd></span><span>Focus page search</span></div>
+        <div><span class="keys"><kbd>?</kbd></span><span>This help</span></div>
+        <div><span class="keys"><kbd>Esc</kbd></span><span>Close dialogs</span></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="static/charts.js?v=5"></script>
+  <script src="static/core.js?v=5"></script>
+  <script src="static/pages.js?v=5"></script>
+  <script src="static/app.js?v=5"></script>
 </body>
 </html>
