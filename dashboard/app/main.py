@@ -290,11 +290,15 @@ async def api_eas(
                 "stats": perf_map.get(m, {}),
             }
         )
-    prefer_apex = client.ws_cfg.id == "apex"
+    ws_id = client.ws_cfg.id
     eas_out.sort(
         key=lambda e: (
             0 if (e.get("online_charts", 0) > 0 or len(e.get("instances") or []) > 0) else 1,
-            0 if (prefer_apex and e.get("family") == "Apex High-RR") or (not prefer_apex and str(e.get("family", "")).startswith("ICT")) else 1,
+            0 if (
+                (ws_id == "apex" and e.get("family") == "Apex High-RR")
+                or (ws_id == "lab2" and e.get("family") == "Lab2 High-RR")
+                or (ws_id == "ict" and str(e.get("family", "")).startswith("ICT"))
+            ) else 1,
         )
     )
     return {

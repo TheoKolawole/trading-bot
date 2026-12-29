@@ -238,8 +238,10 @@ select { appearance: none; padding-right: 30px; cursor: pointer;
 .seg-sm .seg-btn { padding: 4px 10px; font-size: 11.5px; }
 .seg-block { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin-bottom: 12px; }
 .seg-block .seg-btn { text-align: center; padding: 8px; }
-.seg-ws { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; width: 100%; }
-.seg-ws .seg-btn { text-align: center; font-weight: 650; padding: 6px 8px; font-size: 12px; }
+.seg-ws { display: flex; flex-wrap: wrap; gap: 3px; width: 100%; }
+.seg-ws .seg-btn { flex: 1 1 86px; text-align: center; font-weight: 650; padding: 6px 8px; font-size: 11.5px; }
+.mobile-ws-bar .seg-ws { flex-wrap: nowrap; }
+.mobile-ws-bar .seg-ws .seg-btn { flex: 1 0 auto; }
 .seg-ws .seg-btn.active { background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 10px color-mix(in srgb, var(--accent) 32%, transparent); }
 .seg-btn.lvl-error.active, .seg-btn.lvl-risk.active { color: var(--neg); }
 .seg-btn.lvl-warn.active { color: var(--warn); }

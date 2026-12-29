@@ -87,6 +87,25 @@ def load_workspaces() -> list[WorkspaceConfig]:
                 db_path=adb,
             )
         )
+
+    lab2_root = Path(os.getenv("LAB2_MT5_ROOT", "/mt5_config_lab2"))
+    lab2_bridge = os.getenv("LAB2_BRIDGE_DIR", "").strip()
+    if lab2_bridge or lab2_root.exists():
+        bdir = Path(lab2_bridge) if lab2_bridge else (lab2_root / ".wine/drive_c/users/trader/AppData/Roaming/MetaQuotes/Terminal/Common/Files/trading_bridge")
+        tlogs = Path(os.getenv("LAB2_MT5_LOGS_DIR", str(lab2_root / ".wine/drive_c/Program Files/MetaTrader 5/logs")))
+        xlogs = Path(os.getenv("LAB2_MQL5_LOGS_DIR", str(lab2_root / ".wine/drive_c/Program Files/MetaTrader 5/MQL5/Logs")))
+        ldb = Path(os.getenv("LAB2_DB_PATH", str(DB_PATH.parent / "trading_dashboard_lab2.db")))
+        workspaces.append(
+            WorkspaceConfig(
+                id=os.getenv("DASHBOARD_LAB2_ID", "lab2"),
+                label=os.getenv("DASHBOARD_LAB2_LABEL", "Lab2 High-RR"),
+                description=os.getenv("DASHBOARD_LAB2_DESC", "14-Pair Asymmetric >=2.1R Forex Portfolio (<=6% DD)"),
+                bridge_dir=bdir,
+                mt5_logs_dir=tlogs,
+                mql5_logs_dir=xlogs,
+                db_path=ldb,
+            )
+        )
     return workspaces
 
 
@@ -262,6 +281,132 @@ STRATEGIES = [
         "controllable": True,
     },
     {
+        "magic": 20261102,
+        "name": "PoolA_Core_EA",
+        "label": "PoolA EURUSDm M30 (2.22R)",
+        "family": "Lab2 High-RR",
+        "regime": "EURUSDm M30 Sweep-Pin Mean Reversion (11-22 UTC)",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 20261106,
+        "name": "PoolA_Core_EA",
+        "label": "PoolA GBPCADm H1 (3.50R Runner)",
+        "family": "Lab2 High-RR",
+        "regime": "GBPCADm H1 Inside-Bar Trend Breakout + Runner Trail",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 20261201,
+        "name": "PoolB_MeanRev_EA",
+        "label": "PoolB AUDUSDm M30 (3.00R Runner)",
+        "family": "Lab2 High-RR",
+        "regime": "AUDUSDm M30 Sweep Z-Score Mean Reversion + Runner Trail",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 20261207,
+        "name": "PoolB_MeanRev_EA",
+        "label": "PoolB NZDCADm H1 (3.00R Runner)",
+        "family": "Lab2 High-RR",
+        "regime": "NZDCADm H1 Bollinger Turn Mean Reversion + Runner Trail",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 20261205,
+        "name": "PoolB_MeanRev_EA",
+        "label": "PoolB NZDUSDm H1 (2.38R)",
+        "family": "Lab2 High-RR",
+        "regime": "NZDUSDm H1 Bollinger Turn Mean Reversion",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 20261302,
+        "name": "PoolC_MeanRevert_EA",
+        "label": "PoolC AUDJPYm M30 (2.12R)",
+        "family": "Lab2 High-RR",
+        "regime": "AUDJPYm M30 Bollinger Turn Mean Reversion (00-12 UTC)",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 20261303,
+        "name": "PoolC_MeanRevert_EA",
+        "label": "PoolC CADJPYm M15 (2.15R)",
+        "family": "Lab2 High-RR",
+        "regime": "CADJPYm M15 Long-Only Bollinger Turn (12-14 UTC)",
+        "default_tf": "M15",
+        "controllable": True,
+    },
+    {
+        "magic": 20261301,
+        "name": "PoolC_MeanRevert_EA",
+        "label": "PoolC GBPJPYm M15 (2.18R)",
+        "family": "Lab2 High-RR",
+        "regime": "GBPJPYm M15 Long-Only Bollinger Turn (11-18 UTC)",
+        "default_tf": "M15",
+        "controllable": True,
+    },
+    {
+        "magic": 20261321,
+        "name": "PoolC_TrendSweep_EA",
+        "label": "PoolC USDJPYm M30 (2.16R)",
+        "family": "Lab2 High-RR",
+        "regime": "USDJPYm M30 Long-Only Sweep-Pin Trend",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 20261405,
+        "name": "PoolD_Core_EA",
+        "label": "PoolD CADCHFm M30 (2.25R)",
+        "family": "Lab2 High-RR",
+        "regime": "CADCHFm M30 Keltner-RSI Pullback",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 20261401,
+        "name": "PoolD_Core_EA",
+        "label": "PoolD USDCADm H1 (2.24R)",
+        "family": "Lab2 High-RR",
+        "regime": "USDCADm H1 VolSqueeze Retest",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
+        "magic": 20260414,
+        "name": "SwingStructure_Reversal_EA",
+        "label": "SwingStructure AUDNZDm M30 (2.22R)",
+        "family": "Lab2 High-RR",
+        "regime": "AUDNZDm M30 Swing Structure Reversal",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 20261101,
+        "name": "TrendPullback_MTF_EA",
+        "label": "TrendPullback EURCADm M30 (2.22R)",
+        "family": "Lab2 High-RR",
+        "regime": "EURCADm M30 MTF Pullback-BB Mean Reversion",
+        "default_tf": "M30",
+        "controllable": True,
+    },
+    {
+        "magic": 20260104,
+        "name": "TrendPullback_MTF_EA",
+        "label": "TrendPullback GBPUSDm H1 (2.11R)",
+        "family": "Lab2 High-RR",
+        "regime": "GBPUSDm H1 MTF Pullback-BB Mean Reversion",
+        "default_tf": "H1",
+        "controllable": True,
+    },
+    {
         "magic": 900001,
         "name": "Dashboard_Manual",
         "label": "Dashboard Manual Desk",
@@ -278,7 +423,9 @@ STRATEGY_BY_MAGIC = {s["magic"]: s for s in STRATEGIES}
 def strategies_for_workspace(workspace_id: str) -> list[dict]:
     if workspace_id == "apex":
         return [s for s in STRATEGIES if s.get("family") in ("Apex High-RR", "Manual")]
-    return [s for s in STRATEGIES if s.get("family") != "Apex High-RR"]
+    if workspace_id == "lab2":
+        return [s for s in STRATEGIES if s.get("family") in ("Lab2 High-RR", "Manual")]
+    return [s for s in STRATEGIES if s.get("family") not in ("Apex High-RR", "Lab2 High-RR")]
 
 
 def strategy_label(magic: int) -> str:
