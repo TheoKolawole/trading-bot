@@ -800,6 +800,13 @@ def _compute_position_risk_metrics(
     if expected_profit_usd is None and risk_usd and planned_rr:
         expected_profit_usd = risk_usd * planned_rr
 
+    equity_risk_usd: Optional[float] = None
+    if sl > 0 and usd_per_price is not None:
+        eq_sl_dist = (cur_px - sl) * sgn
+        equity_risk_usd = max(0.0, eq_sl_dist) * usd_per_price
+    elif current_risk_usd is not None:
+        equity_risk_usd = max(0.0, current_risk_usd + profit)
+
     move_pips = ((cur_px - open_px) * sgn / pip) if (open_px > 0 and pip > 0) else 0.0
     sl_pips = (abs(open_px - sl) / pip) if (open_px > 0 and sl > 0 and pip > 0) else None
     tp_pips = (abs(tp - open_px) / pip) if (open_px > 0 and tp > 0 and pip > 0) else None
@@ -830,6 +837,7 @@ def _compute_position_risk_metrics(
         risk_pct = (risk_usd / ref_eq) * 100.0
 
     expected_profit_pct = ((expected_profit_usd / ref_eq) * 100.0) if (expected_profit_usd is not None and ref_eq > 0) else None
+    equity_risk_pct = ((equity_risk_usd / ref_eq) * 100.0) if (equity_risk_usd is not None and ref_eq > 0) else None
     mfe_usd_est = (float(mfe_r) * risk_usd) if (mfe_r is not None and risk_usd is not None) else None
     mae_usd_est = (-float(mae_r) * risk_usd) if (mae_r is not None and risk_usd is not None) else None
 
@@ -839,6 +847,8 @@ def _compute_position_risk_metrics(
         "risk_usd": round(risk_usd, 2) if risk_usd is not None else None,
         "risk_pct": round(risk_pct, 2) if risk_pct is not None else None,
         "current_risk_usd": round(current_risk_usd, 2) if current_risk_usd is not None else None,
+        "equity_risk_usd": round(equity_risk_usd, 2) if equity_risk_usd is not None else None,
+        "equity_risk_pct": round(equity_risk_pct, 2) if equity_risk_pct is not None else None,
         "locked_profit_usd": round(locked_profit_usd, 2),
         "sl_outcome_usd": round(sl_outcome_usd, 2) if sl_outcome_usd is not None else None,
         "expected_profit_usd": round(expected_profit_usd, 2) if expected_profit_usd is not None else None,
@@ -894,9 +904,11 @@ def enrich_live_positions(
         return [], {
             "total_initial_risk_usd": 0.0,
             "total_current_risk_usd": 0.0,
+            "total_equity_risk_usd": 0.0,
             "total_locked_profit_usd": 0.0,
             "total_expected_profit_usd": 0.0,
             "risk_pct_of_equity": 0.0,
+            "equity_risk_pct_of_equity": 0.0,
             "expected_pct_of_equity": 0.0,
             "protected_count": 0,
             "breakeven_count": 0,
@@ -937,6 +949,7 @@ def enrich_live_positions(
     out: list[dict] = []
     tot_init_risk = 0.0
     tot_cur_risk = 0.0
+    tot_eq_risk = 0.0
     tot_locked = 0.0
     tot_exp_profit = 0.0
     c_prot = c_be = c_lock = c_unp = 0
@@ -955,6 +968,8 @@ def enrich_live_positions(
             tot_init_risk += rm["risk_usd"]
         if rm["current_risk_usd"] is not None:
             tot_cur_risk += rm["current_risk_usd"]
+        if rm["equity_risk_usd"] is not None:
+            tot_eq_risk += rm["equity_risk_usd"]
         tot_locked += rm["locked_profit_usd"]
         if rm["expected_profit_usd"] is not None:
             tot_exp_profit += rm["expected_profit_usd"]
@@ -982,6 +997,7 @@ def enrich_live_positions(
                 "risk_usd": rm["risk_usd"],
                 "risk_pct": rm["risk_pct"],
                 "current_risk_usd": rm["current_risk_usd"],
+                "equity_risk_usd": rm["equity_risk_usd"],
                 "locked_profit_usd": rm["locked_profit_usd"],
                 "expected_profit_usd": rm["expected_profit_usd"],
                 "expected_profit_pct": rm["expected_profit_pct"],
@@ -997,9 +1013,11 @@ def enrich_live_positions(
     summary = {
         "total_initial_risk_usd": round(tot_init_risk, 2),
         "total_current_risk_usd": round(tot_cur_risk, 2),
+        "total_equity_risk_usd": round(tot_eq_risk, 2),
         "total_locked_profit_usd": round(tot_locked, 2),
         "total_expected_profit_usd": round(tot_exp_profit, 2),
         "risk_pct_of_equity": round((tot_cur_risk / equity) * 100.0, 2) if equity > 0 else 0.0,
+        "equity_risk_pct_of_equity": round((tot_eq_risk / equity) * 100.0, 2) if equity > 0 else 0.0,
         "expected_pct_of_equity": round((tot_exp_profit / equity) * 100.0, 2) if equity > 0 else 0.0,
         "protected_count": c_prot,
         "breakeven_count": c_be,

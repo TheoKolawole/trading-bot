@@ -360,19 +360,21 @@
     setText("kpiFloating", fmtMoney(fl, true), pnlClass(fl));
     setText("kpiFloatPct", `${eq ? ((fl / eq) * 100).toFixed(2) : "0.00"}% of equity`);
 
-    // Active Risk at SL & Expected Target
+    // Active Risk at SL (Capital vs Entry) + Equity Risk to SL + Expected Target
     const curRisk = Number(pr.total_current_risk_usd ?? 0);
+    const eqRisk = Number(pr.total_equity_risk_usd ?? 0);
     const locked = Number(pr.total_locked_profit_usd ?? 0);
     const expTp = Number(pr.total_expected_profit_usd ?? 0);
+    const eqRiskTxt = eqRisk > 0.01 ? ` · Eq SL ${fmtMoney(-eqRisk)} (${pr.equity_risk_pct_of_equity ?? 0}%)` : "";
     if (!positions.length) {
       setText("kpiActiveRisk", "$0.00", "");
       setText("kpiActiveTarget", "Flat · no active risk");
     } else if (curRisk <= 0.01 && locked > 0) {
       setText("kpiActiveRisk", `${fmtMoney(locked, true)} locked`, "pos");
-      setText("kpiActiveTarget", `Target ${fmtMoney(expTp, true)} (${pr.expected_pct_of_equity ?? 0}%)`);
+      setText("kpiActiveTarget", `Target ${fmtMoney(expTp, true)} (${pr.expected_pct_of_equity ?? 0}%)${eqRiskTxt}`);
     } else {
       setText("kpiActiveRisk", `${fmtMoney(-curRisk)} (${pr.risk_pct_of_equity ?? 0}%)`, curRisk > 0 ? "neg" : "");
-      setText("kpiActiveTarget", `Target ${fmtMoney(expTp, true)}${locked > 0 ? ` · Locked +${fmtMoney(locked)}` : ""}`);
+      setText("kpiActiveTarget", `Target ${fmtMoney(expTp, true)}${eqRiskTxt}${locked > 0 ? ` · Locked +${fmtMoney(locked)}` : ""}`);
     }
 
     const margin = Number(acc.margin || 0);

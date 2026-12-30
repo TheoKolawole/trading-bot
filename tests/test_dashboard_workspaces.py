@@ -263,8 +263,13 @@ class TestDashboardWorkspaces(unittest.TestCase):
             self.assertEqual(pos_detail["timeframe"], "M5")
             self.assertEqual(pos_detail["comment"], "SB_EU_M5")
             self.assertEqual(pos_detail["risk"]["risk_usd"], 20.0)
+            self.assertEqual(pos_detail["risk"]["equity_risk_usd"], 40.0)
             self.assertEqual(pos_detail["risk"]["expected_profit_usd"], 40.0)
             self.assertEqual(pos_detail["risk"]["planned_rr"], 2.0)
+
+            ov_live = client.get("/api/overview?workspace=ict").json()
+            self.assertEqual(ov_live["state"]["portfolio_risk"]["total_current_risk_usd"], 20.0)
+            self.assertEqual(ov_live["state"]["portfolio_risk"]["total_equity_risk_usd"], 40.0)
 
         for conn in list(db._CONNS.values()):
             conn.close()

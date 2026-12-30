@@ -256,16 +256,17 @@
 
     // Card 2: Current Risk at SL (open) OR Net vs Gross/Costs (closed)
     let card2Lbl, card2Val, card2Sub, card2Cls = "";
+    const eqSlTxt = r.equity_risk_usd != null ? ` · Eq SL ${fmtMoney(-r.equity_risk_usd)}` : "";
     if (isOpen) {
       if (r.sl_status === "LOCKED_PROFIT") {
         card2Lbl = "Locked at SL";
         card2Val = fmtMoney(r.locked_profit_usd, true);
-        card2Sub = "Stop trailed past entry";
+        card2Sub = `Stop trailed past entry${eqSlTxt}`;
         card2Cls = "pos";
       } else if (r.sl_status === "BREAKEVEN") {
         card2Lbl = "At Risk Now";
         card2Val = "$0.00";
-        card2Sub = "Stop at break-even";
+        card2Sub = `Stop at break-even${eqSlTxt}`;
         card2Cls = "pos";
       } else if (r.sl_status === "UNPROTECTED") {
         card2Lbl = "At Risk Now";
@@ -275,7 +276,7 @@
       } else {
         card2Lbl = "At Risk Now (at SL)";
         card2Val = r.current_risk_usd != null ? fmtMoney(-r.current_risk_usd) : "--";
-        card2Sub = r.dist_to_sl_pips != null ? `${r.dist_to_sl_pips.toFixed(1)}p to SL` : "Stop protected";
+        card2Sub = (r.dist_to_sl_pips != null ? `${r.dist_to_sl_pips.toFixed(1)}p to SL` : "Stop protected") + eqSlTxt;
         card2Cls = "neg";
       }
     } else {
