@@ -7,8 +7,8 @@
   <meta name="color-scheme" content="dark light" />
   <title>Command Center · MT5 Trading Desk</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Cpath d='M9 22V13M16 24V8M23 20v-7' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
-  <script src="static/boot.js?v=8"></script>
-  <link rel="stylesheet" href="static/styles.css?v=8" />
+  <script src="static/boot.js?v=9"></script>
+  <link rel="stylesheet" href="static/styles.css?v=9" />
 </head>
 <body>
   <!-- SVG ICON SPRITE -->
@@ -219,9 +219,23 @@
               <div class="stat-sub tnum" id="kpiTodaySub">-- trades today</div>
             </div>
             <div class="card stat-tile">
-              <div class="kpi-label">Active Risk / Target</div>
-              <div class="stat-val tnum" id="kpiActiveRisk">--</div>
-              <div class="stat-sub tnum" id="kpiActiveTarget">Target --</div>
+              <div class="stat-tile-head">
+                <span class="kpi-label">Active Risk / Target</span>
+                <span class="rr-pill tnum" id="kpiPortfolioRR">--</span>
+              </div>
+              <div class="rt-split tnum">
+                <div class="rt-col">
+                  <span class="rt-tag">Risk</span>
+                  <div class="rt-num-row"><b class="rt-val" id="kpiActiveRisk">--</b><small class="rt-pct" id="kpiActiveRiskPct"></small></div>
+                </div>
+                <div class="rt-sep" aria-hidden="true"></div>
+                <div class="rt-col rt-right">
+                  <span class="rt-tag">Target</span>
+                  <div class="rt-num-row"><b class="rt-val pos" id="kpiActiveReward">--</b><small class="rt-pct" id="kpiActiveRewardPct"></small></div>
+                </div>
+              </div>
+              <div class="rr-meter" aria-hidden="true"><i class="rr-risk" id="kpiRRRiskBar"></i><i class="rr-tp" id="kpiRRTargetBar"></i></div>
+              <div class="stat-sub tnum" id="kpiActiveTarget">Flat · no active risk</div>
             </div>
             <div class="card stat-tile">
               <div class="kpi-label">Margin &amp; Exposure</div>
@@ -871,10 +885,10 @@
     <div id="insBody" class="drawer-body"></div>
   </aside>
 
-  <script src="static/charts.js?v=8"></script>
-  <script src="static/core.js?v=8"></script>
-  <script src="static/inspector.js?v=8"></script>
-  <script src="static/pages.js?v=8"></script>
-  <script src="static/app.js?v=8"></script>
+  <script src="static/charts.js?v=9"></script>
+  <script src="static/core.js?v=9"></script>
+  <script src="static/inspector.js?v=9"></script>
+  <script src="static/pages.js?v=9"></script>
+  <script src="static/app.js?v=9"></script>
 </body>
 </html>

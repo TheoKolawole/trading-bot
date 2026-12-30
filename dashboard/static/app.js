@@ -360,21 +360,47 @@
     setText("kpiFloating", fmtMoney(fl, true), pnlClass(fl));
     setText("kpiFloatPct", `${eq ? ((fl / eq) * 100).toFixed(2) : "0.00"}% of equity`);
 
-    // Active Risk at SL (Capital vs Entry) + Equity Risk to SL + Expected Target
+    // Active Risk at SL (Capital vs Entry) vs Expected Target — balanced R:R view
     const curRisk = Number(pr.total_current_risk_usd ?? 0);
     const eqRisk = Number(pr.total_equity_risk_usd ?? 0);
     const locked = Number(pr.total_locked_profit_usd ?? 0);
     const expTp = Number(pr.total_expected_profit_usd ?? 0);
-    const eqRiskTxt = eqRisk > 0.01 ? ` · Eq SL ${fmtMoney(-eqRisk)} (${pr.equity_risk_pct_of_equity ?? 0}%)` : "";
+    const rrEl = $("kpiPortfolioRR"), riskBar = $("kpiRRRiskBar"), tpBar = $("kpiRRTargetBar");
     if (!positions.length) {
-      setText("kpiActiveRisk", "$0.00", "");
-      setText("kpiActiveTarget", "Flat · no active risk");
-    } else if (curRisk <= 0.01 && locked > 0) {
-      setText("kpiActiveRisk", `${fmtMoney(locked, true)} locked`, "pos");
-      setText("kpiActiveTarget", `Target ${fmtMoney(expTp, true)} (${pr.expected_pct_of_equity ?? 0}%)${eqRiskTxt}`);
+      setText("kpiActiveRisk", "$0.00", "rt-val");
+      setText("kpiActiveRiskPct", "");
+      setText("kpiActiveReward", "$0.00", "rt-val muted");
+      setText("kpiActiveRewardPct", "");
+      if (rrEl) { rrEl.textContent = "Flat"; rrEl.className = "rr-pill tnum"; }
+      if (riskBar) riskBar.style.width = "0%";
+      if (tpBar) tpBar.style.width = "0%";
+      setText("kpiActiveTarget", "No active exposure");
     } else {
-      setText("kpiActiveRisk", `${fmtMoney(-curRisk)} (${pr.risk_pct_of_equity ?? 0}%)`, curRisk > 0 ? "neg" : "");
-      setText("kpiActiveTarget", `Target ${fmtMoney(expTp, true)}${eqRiskTxt}${locked > 0 ? ` · Locked +${fmtMoney(locked)}` : ""}`);
+      const riskPct = Number(pr.risk_pct_of_equity ?? 0);
+      const tpPct = Number(pr.expected_pct_of_equity ?? 0);
+      if (curRisk <= 0.01 && locked > 0) {
+        setText("kpiActiveRisk", `${fmtMoney(locked, true)}`, "rt-val pos");
+        setText("kpiActiveRiskPct", "locked");
+      } else {
+        setText("kpiActiveRisk", `${fmtMoney(-curRisk)}`, `rt-val ${curRisk > 0 ? "neg" : ""}`);
+        setText("kpiActiveRiskPct", `${riskPct.toFixed(2)}%`);
+      }
+      setText("kpiActiveReward", expTp > 0 ? fmtMoney(expTp, true) : "--", `rt-val ${expTp > 0 ? "pos" : "muted"}`);
+      setText("kpiActiveRewardPct", expTp > 0 ? `${tpPct.toFixed(2)}%` : "");
+
+      const rrRatio = curRisk > 0.01 && expTp > 0 ? (expTp / curRisk) : 0;
+      if (rrEl) {
+        rrEl.textContent = rrRatio > 0 ? `1 : ${rrRatio.toFixed(2)} R:R` : (locked > 0 ? "Risk-Free" : "--");
+        rrEl.className = `rr-pill tnum ${rrRatio >= 1.8 || locked > 0 ? "pos" : ""}`;
+      }
+      const denom = Math.max(curRisk + Math.max(0, expTp), 0.01);
+      if (riskBar) riskBar.style.width = `${((curRisk / denom) * 100).toFixed(1)}%`;
+      if (tpBar) tpBar.style.width = `${((Math.max(0, expTp) / denom) * 100).toFixed(1)}%`;
+
+      const parts = [];
+      if (eqRisk > 0.01) parts.push(`Eq SL ${fmtMoney(-eqRisk)} (${pr.equity_risk_pct_of_equity ?? 0}%)`);
+      if (locked > 0 && curRisk > 0.01) parts.push(`Locked +${fmtMoney(locked)}`);
+      setText("kpiActiveTarget", parts.length ? parts.join(" · ") : `${positions.length} active position${positions.length === 1 ? "" : "s"}`);
     }
 
     const margin = Number(acc.margin || 0);
